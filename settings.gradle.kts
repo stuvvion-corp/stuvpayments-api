@@ -1,1 +1,1 @@
-rootProject.name = "stuvcollect"
+rootProject.name = "stuvpayments"

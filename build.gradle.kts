@@ -7,7 +7,7 @@ plugins {
 
 group = "org.stuvvion"
 version = "0.0.1-SNAPSHOT"
-description = "stuvcollect"
+description = "stuvpayments"
 
 kotlin {
     jvmToolchain((findProperty("javaVersion") as String? ?: System.getenv("JAVA_VERSION") ?: "25").toInt())
@@ -70,4 +70,4 @@ tasks.register<Test>("integrationTest") {
     shouldRunAfter(tasks.test)
 }
 
-tasks.bootJar { archiveFileName.set("stuvcollect.jar") }
+tasks.bootJar { archiveFileName.set("stuvpayments.jar") }

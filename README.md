@@ -1,10 +1,22 @@
-# stuvcollect
+# stuvpayments-api
 
-STUV COLLECT: cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nuvei** (Paymentez) y recibe el dinero directamente en su banco. STUVVION no recibe ni guarda fondos, y aquí no entra ningún dato de tarjeta.
+STUVVION PAYMENTS. Un solo servicio con módulos separados. El primer producto es **STUV COLLECT**; los siguientes se añaden como módulos nuevos y reutilizan los comunes.
+
+| Módulo | Qué hace |
+|---|---|
+| `accounts` | Cuenta de Nuvei de cada cliente. Común |
+| `ledger` | Contabilidad de doble partida. Común |
+| `settlements` | Conciliación con el abono en el banco. Común |
+| `collections` | STUV COLLECT: deudas, página de pago y avisos |
+
+## STUV COLLECT
+
+Cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nuvei** (Paymentez) y recibe el dinero directamente en su banco. STUVVION no recibe ni guarda fondos, y aquí no entra ningún dato de tarjeta.
 
 ## Recorrido
 
 1. El cliente registra su cuenta de Nuvei (`PUT /api/v1/nuvei-account`) y entrega a Nuvei el `callbackUrl` de la respuesta.
+   LinkToPay lo contrata cada cliente directamente con Nuvei; aquí solo pone sus códigos.
 2. Crea una deuda (`POST /api/v1/obligations`) y envía al pagador su `paymentUrl`.
 3. El pagador abre la página y pulsa "Pagar". Solo entonces se pide un enlace a Nuvei, que dura una hora.
 4. Nuvei envía un aviso firmado (`POST /webhooks/nuvei/{cuenta}`). Es lo único que confirma un pago; volver a la página no confirma nada.
@@ -26,7 +38,7 @@ JWT de Management. Consultar: cualquier miembro. Escribir, y ver la cuenta de Nu
 | `GET /api/v1/incidents`, `POST /api/v1/incidents/{id}/resolve` | Diferencias que revisa una persona |
 | `GET /api/v1/ledger/balances` | Totales por cuenta contable |
 
-El archivo de liquidación es `transaccion,bruto,neto,fecha` (fecha `AAAA-MM-DD`; también con `;` y coma decimal). Nuvei no documenta un formato propio, así que su archivo se adapta a este. El mismo archivo no se importa dos veces: para reintentar líneas desconocidas, súbelas en un archivo nuevo.
+El archivo de liquidación usa un [formato propio](docs/FORMATO_LIQUIDACION.md). El mismo archivo no se importa dos veces: para reintentar líneas desconocidas, súbelas en un archivo nuevo.
 
 ## Garantías, y qué las sostiene
 
@@ -40,7 +52,7 @@ El archivo de liquidación es `transaccion,bruto,neto,fecha` (fecha `AAAA-MM-DD`
 
 - Nunca se ha ejecutado contra Nuvei: las pruebas usan un servidor local que imita su documentación.
 - La cuenta de Nuvei debe firmar los avisos con HMAC-SHA256. La firma antigua (MD5) no se acepta.
-- La documentación de Nuvei indica IVA de 0 o 12 para Ecuador. Falta confirmar 15.
+- El IVA se envía por deuda (hoy, 15 % según el SRI). La documentación de Nuvei todavía menciona 0 o 12: hay que comprobar el 15 en su ambiente de pruebas.
 - Si Nuvei agota los reintentos de un aviso (48 h), el pago no aparece solo: Nuvei no permite buscar por nuestra referencia. Se detecta en la liquidación como `UNKNOWN_PAYMENT`.
 - Los reembolsos se hacen en el panel de Nuvei; aquí se registran con el aviso.
 

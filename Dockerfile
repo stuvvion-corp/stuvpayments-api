@@ -14,7 +14,7 @@ RUN chmod +x gradlew
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon -q dependencies > /dev/null || true
 COPY src src
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon bootJar -x test \
- && java -Djarmode=tools -jar build/libs/stuvcollect.jar extract --layers --launcher --destination /extracted
+ && java -Djarmode=tools -jar build/libs/stuvpayments.jar extract --layers --launcher --destination /extracted
 
 # ---- runtime ----
 FROM eclipse-temurin:${JAVA_VERSION}-jre
