@@ -17,19 +17,13 @@ import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
 import org.stuvvion.stuvpayments.reminders.domain.Reminder
 import org.stuvvion.stuvpayments.reminders.domain.ReminderRule
 import org.stuvvion.stuvpayments.reminders.domain.ReminderStatus
+import org.stuvvion.stuvpayments.shared.application.Mail
+import org.stuvvion.stuvpayments.shared.application.MailSender
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 import org.stuvvion.stuvpayments.shared.domain.ProviderException
-
-class Mail(val fromName: String, val replyTo: String?, val to: String, val subject: String, val text: String)
-
-interface MailSender {
-    val configured: Boolean
-    /** Repetir la misma [key] no envía otro correo. @throws ProviderException */
-    suspend fun send(key: UUID, mail: Mail)
-}
 
 interface ReminderRepository {
     suspend fun rule(organizationId: UUID): ReminderRule?

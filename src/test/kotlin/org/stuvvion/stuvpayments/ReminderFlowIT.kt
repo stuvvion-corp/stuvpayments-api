@@ -1,9 +1,11 @@
 package org.stuvvion.stuvpayments
 
+import java.sql.DriverManager
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -23,10 +25,11 @@ import org.springframework.security.test.web.reactive.server.SecurityMockServerC
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.reactive.server.WebTestClient
+import org.springframework.util.LinkedMultiValueMap
 import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
 import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
-import org.stuvvion.stuvpayments.reminders.application.MailSender
+import org.stuvvion.stuvpayments.shared.application.MailSender
 import org.stuvvion.stuvpayments.reminders.application.ReminderService
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
 import org.stuvvion.stuvpayments.support.TestDatabase
@@ -113,6 +116,58 @@ class ReminderFlowIT {
         rule(body = "Hola {apellido}, paga aquí: {enlace}").expectStatus().isBadRequest
         rule(days = "[]").expectStatus().isBadRequest
         rule(days = "[400]").expectStatus().isBadRequest
+    }
+
+    private fun answer(id: String, text: String = "Ya anulamos el segundo cobro.") =
+        client("MEMBER").post().uri("/api/v1/claims/$id/answer").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"text":"$text"}""").exchange()
+    private fun claims(answered: Boolean) = client("MEMBER").get().uri("/api/v1/claims?answered=$answered").exchange().expectStatus().isOk.json()
+    private fun submit(token: String, vararg changed: Pair<String, String>) = http.post().uri("/p/$token/reclamo").contentType(MediaType.APPLICATION_FORM_URLENCODED).bodyValue(LinkedMultiValueMap<String, String>().apply {
+        setAll(mapOf("kind" to "DUPLICATE", "claimant" to "Luz <b>Paz", "contact" to "luz@example.com", "happenedOn" to "2026-12-01", "description" to "Me cobraron dos veces <script>", "request" to "Devuélvanme uno") + changed)
+    }).exchange()
+
+    @Test fun `the payer files a claim from the payment page and reads the answer there and by email`() {
+        client().put().uri("/api/v1/claim-settings").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"responseDays":3}""").exchange().expectStatus().isOk
+        client("MEMBER").put().uri("/api/v1/claim-settings").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"responseDays":30}""").exchange().expectStatus().isForbidden
+        val charge = charge("eva", LocalDate.parse("2027-03-10")); val token = charge["paymentUrl"].stringValue().substringAfter("/p/")
+        fun page() = http.get().uri("/p/$token/reclamo").exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
+        assertTrue("/p/$token/reclamo" in http.get().uri("/p/$token").exchange().expectBody(String::class.java).returnResult().responseBody!!); assertTrue("Enviar reclamo" in page())
+        submit(token, "happenedOn" to "2099-01-01").expectStatus().isBadRequest
+        val refused = submit(token, "description" to "<i>no").expectStatus().isBadRequest.expectBody(String::class.java).returnResult().responseBody!!
+        assertTrue("&lt;i&gt;no" in refused && "luz@example.com" in refused) // lo escrito no se pierde
+        val receipt = submit(token).expectStatus().isCreated.expectBody(String::class.java).returnResult().responseBody!!
+        assertTrue("Tu número es R-000001" in receipt)
+
+        val claim = claims(false).single()
+        assertEquals("${charge["id"].stringValue()} true false", "${claim["obligationId"].stringValue()} ${claim["fromPayer"].booleanValue()} ${claim["overdue"].booleanValue()}")
+        assertEquals(LocalDate.now(ZoneId.of("America/Guayaquil")).plusDays(3).toString(), claim["dueOn"].stringValue())
+        assertTrue("luz@example.com" !in page() && "Luz" !in page())
+        val id = claim["id"].stringValue()
+        assertTrue(answer(id).expectStatus().isOk.json()["emailed"].booleanValue()); answer(id).expectStatus().isEqualTo(409)
+        assertEquals("luz@example.com", mails.single().second["to"][0].stringValue()); assertTrue("R-000001" in mails.single().second["subject"].stringValue())
+        assertTrue("Ya anulamos el segundo cobro." in page()); assertEquals(0, claims(false).size()); assertEquals(1, claims(true).size())
+        val csv = client().get().uri("/api/v1/reports/claims.csv?from=2026-12-01&to=2027-11-30").exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
+        assertTrue("R-000001" in csv && "Me cobraron dos veces" in csv && ";Sí;" in csv)
+        http.get().uri("/p/no-existe/reclamo").exchange().expectStatus().isNotFound; http.get().uri("/p/$token/otra").exchange().expectStatus().is4xxClientError
+    }
+
+    @Test fun `claims are limited per charge, numbered per organization, measured and erasable`() {
+        val charge = charge("leo", LocalDate.parse("2027-03-10")); val id = charge["id"].stringValue(); val token = charge["paymentUrl"].stringValue().substringAfter("/p/")
+        repeat(3) { submit(token, "contact" to "0991234567").expectStatus().isCreated }; submit(token).expectStatus().isEqualTo(409)
+        val body = """{"kind":"REFUND","claimant":"Leo Mora","contact":"leo@otro.ec","description":"Vino a la ventanilla a reclamar","happenedOn":"2026-12-01","request":"Devolución"}"""
+        fun register(as_: WebTestClient) = as_.post().uri("/api/v1/obligations/$id/claims").contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange()
+        assertEquals("R-000004", register(client("MEMBER")).expectStatus().isCreated.json()["number"].stringValue())
+        val stranger = http.mutateWith(mockJwt().jwt { it.subject("eve").claim("org_id", UUID.randomUUID().toString()).claim("role", "OWNER") })
+        register(stranger).expectStatus().isNotFound; stranger.post().uri("/api/v1/claims/${claims(false)[0]["id"].stringValue()}/answer").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"text":"No es de mi organización"}""").exchange().expectStatus().isNotFound
+
+        val first = claims(false)[0]["id"].stringValue()
+        assertTrue(!answer(first).expectStatus().isOk.json()["emailed"].booleanValue()) // solo dejó teléfono
+        DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { it.createStatement().execute("UPDATE claim SET due_on = '2026-01-01' WHERE org_id = '$org' AND number = 2") }
+        val s = client().get().uri("/api/v1/claims/summary").exchange().expectStatus().isOk.json()
+        assertEquals("3 1 4 1 100", listOf("open", "overdue", "received", "answered", "onTimePercent").joinToString(" ") { s[it].intValue().toString() })
+
+        client().post().uri("/api/v1/obligations/$id/cancel").exchange().expectStatus().isOk
+        assertEquals(1, client().post().uri("/api/v1/personal-data/erasures").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"identifier":"leo@otro.ec"}""").exchange().expectStatus().isOk.json()["erased"].intValue())
+        assertTrue(client().get().uri("/api/v1/obligations/$id/claims").exchange().json().toString().let { "Leo" !in it && "0991234567" !in it && "ventanilla" !in it })
     }
 
     companion object {

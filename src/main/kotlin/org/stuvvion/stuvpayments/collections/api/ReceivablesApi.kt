@@ -27,6 +27,9 @@ data class ReceivableFilter(
 /** [count] y [totalCents] son de todo lo que cumple el filtro, no solo de [items]. */
 class ReceivableMatches(val count: Long, val totalCents: Long, val items: List<ReceivableBrief>)
 
+/** Lo que puede ver quien tiene el enlace de un cobro. */
+class PublicCharge(val organizationId: UUID, val obligationId: UUID, val merchant: String, val concept: String, val reference: String)
+
 /** Lo que otros módulos pueden pedir a los cobros. */
 interface ReceivablesApi {
     /** Crea un cobro. Repetir la misma clave con los mismos datos devuelve el ya creado. */
@@ -34,6 +37,10 @@ interface ReceivablesApi {
     /** Cambia los datos para la factura. @throws org.stuvvion.stuvpayments.shared.domain.InvalidInputException */
     suspend fun setBuyer(organizationId: UUID, obligationId: UUID, buyer: Buyer)
     suspend fun brief(organizationId: UUID, obligationId: UUID): ReceivableBrief?
+    /** null si el enlace no existe. */
+    suspend fun publicCharge(token: String): PublicCharge?
+    /** Nombre con el que cobra la organización, o vacío. */
+    suspend fun merchant(organizationId: UUID): String
     suspend fun incident(organizationId: UUID, incidentId: UUID): IncidentBrief?
     /** Pendientes que vencen ese día, por id. [after]: último id recibido. */
     suspend fun pendingDueOn(organizationId: UUID, date: LocalDate, after: UUID?, limit: Int): List<ReceivableBrief>
