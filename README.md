@@ -105,11 +105,12 @@ Con `INVOICING_URL` y la cuenta de servicio de Management configuradas, cada org
 - **A nombre de quién.** Los datos de `buyer`, o consumidor final. Desde US$ 50 exige identificación ([Decreto 586](https://nmslaw.com.ec/blog/2022/11/20/facturas-identificacion-adquiriente/)): sin ella queda en espera (`NEEDS_DATA`).
 - **IVA.** El porcentaje del cobro. Con 0 % se factura como tarifa 0; no distingue «exento» ni «no objeto». Algunos totales no son base más IVA con dos decimales (80,00 al 15 %): la factura sale un centavo menor, como en Management.
 - **Forma de pago.** Tarjeta: 19 (Nuvei no avisa si es de débito). Efectivo: 01. Transferencia y otros: 20.
-- **Devoluciones.** Si aún no se envió, se cancela. Si ya se autorizó, queda marcada hasta que alguien emita la nota de crédito en Facturación y anote su número.
+- **Devoluciones.** Si aún no se envió, se cancela. Si ya se autorizó, se emite sola la nota de crédito por el total, con la misma protección contra duplicados y aunque la facturación se haya apagado después. Si el SRI la rechaza, el propietario puede volver a emitirla o anotar cómo se resolvió.
+- **Consumidor final.** Desde el 1 de enero de 2026 esas facturas [no se anulan ni admiten nota de crédito](https://nmslaw.com.ec/blog/2026/01/04/anulacion-comprobantes-electronicos-2026-ecuador/): si se devuelve el pago, quedan marcadas (`NOT_ALLOWED`) para que lo resuelva el contador. **Debe confirmarlo un contador.**
 
 ## Datos personales
 
-El propietario busca a una persona por correo o identificación y ve qué pasará antes de confirmarlo. No se puede deshacer.
+El propietario busca a una persona por correo o identificación (de la factura o de una firma) y ve qué pasará antes de confirmarlo. No se puede deshacer.
 
 - **Cobros anulados y sin pagos:** se eliminan nombre, correo, identificación, referencia, concepto y firma. Quedan el importe, las fechas y la huella de la firma.
 - **Cobros con algún pago:** se elimina el correo y el resto se conserva siete años desde el último movimiento; luego se elimina solo. Es el plazo del [artículo 41 del Reglamento de Comprobantes de Venta](https://primicias.ec/noticias/economia/facturacion-electronica-sri-comprobantes-iva), y el artículo 18 de la [ley de datos personales](https://faolex.fao.org/docs/pdf/ecu213345.pdf) exceptúa lo que exige otra ley. **Debe confirmarlo un abogado.**

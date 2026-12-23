@@ -38,6 +38,8 @@ class R2dbcInvoiceRepository(private val db: DatabaseClient) : InvoiceRepository
     override suspend fun byObligation(organizationId: UUID, obligationId: UUID): Invoice? =
         db.sql("SELECT * FROM invoice WHERE org_id = :org AND obligation_id = :id").bind("org", organizationId).bind("id", obligationId).map { r, _ -> r.invoice() }.awaitOneOrNull()
 
+    override suspend fun byPayment(paymentId: UUID): Invoice? = db.sql("SELECT * FROM invoice WHERE payment_id = :id").bind("id", paymentId).map { r, _ -> r.invoice() }.awaitOneOrNull()
+
     override suspend fun lock(obligationId: UUID): Invoice? =
         db.sql("SELECT * FROM invoice WHERE obligation_id = :id FOR UPDATE").bind("id", obligationId).map { r, _ -> r.invoice() }.awaitOneOrNull()
 
@@ -69,12 +71,15 @@ class R2dbcInvoiceRepository(private val db: DatabaseClient) : InvoiceRepository
 
     override suspend fun erase(obligationId: UUID, complete: Boolean) {
         val names = if (complete) ", payer_name = 'Datos eliminados', reference = 'ELIMINADO-' || obligation_id, last_error = NULL" else ""
-        db.sql("UPDATE invoice SET request = CASE WHEN status = 'PENDING' THEN request END$names WHERE obligation_id = :id").bind("id", obligationId).fetch().awaitRowsUpdated()
+        // Sin el correo, la solicitud sigue sirviendo para la nota de crédito.
+        val clean = if (complete) "NULL" else "(request::jsonb #- '{buyer,email}')::text"
+        db.sql("UPDATE invoice SET request = CASE WHEN status = 'PENDING' THEN request ELSE $clean END$names WHERE obligation_id = :id").bind("id", obligationId).fetch().awaitRowsUpdated()
+        db.sql("UPDATE credit_note SET request = NULL WHERE status <> 'PENDING' AND payment_id = (SELECT payment_id FROM invoice WHERE obligation_id = :id)").bind("id", obligationId).fetch().awaitRowsUpdated()
     }
 
     override suspend fun attention(organizationId: UUID, limit: Int): List<Invoice> = db.sql(
         """SELECT * FROM invoice WHERE org_id = :org AND refunded_at IS NULL AND status IN ('NEEDS_DATA','REJECTED')
-           UNION ALL SELECT * FROM invoice WHERE org_id = :org AND status = 'AUTHORIZED' AND refunded_at IS NOT NULL AND credit_note IS NULL
+           UNION ALL SELECT i.* FROM invoice i JOIN credit_note c USING (payment_id) WHERE i.org_id = :org AND c.status IN ('REJECTED','NOT_ALLOWED') AND i.refunded_at IS NOT NULL AND i.credit_note IS NULL
            ORDER BY created_at DESC LIMIT :limit""",
     ).bind("org", organizationId).bind("limit", limit).map { r, _ -> r.invoice() }.flow().toList()
 

@@ -22,6 +22,10 @@ class R2dbcSignatureRepository(private val db: DatabaseClient) : SignatureReposi
         db.sql("UPDATE signature SET signer_name = '', signer_document = '', statement = '', image = '' WHERE obligation_id = :id").bind("id", obligationId).fetch().awaitRowsUpdated()
     }
 
+    override suspend fun signedBy(organizationId: UUID, document: String): List<UUID> =
+        db.sql("SELECT DISTINCT obligation_id FROM signature WHERE org_id = :org AND upper(signer_document) = upper(:document)").bind("org", organizationId).bind("document", document)
+            .map { r, _ -> r.uuid("obligation_id") }.flow().toList()
+
     override suspend fun list(organizationId: UUID, obligationId: UUID): List<Signature> =
         db.sql("SELECT * FROM signature WHERE org_id = :org AND obligation_id = :id ORDER BY captured_at").bind("org", organizationId).bind("id", obligationId).map { r, _ ->
             Signature(r.uuid("id"), r.uuid("org_id"), r.uuid("obligation_id"), r.text("signer_name"), r.text("signer_document"), r.text("statement"),

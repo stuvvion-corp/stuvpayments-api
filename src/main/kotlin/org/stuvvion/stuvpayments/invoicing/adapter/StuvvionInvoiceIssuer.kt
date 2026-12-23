@@ -2,6 +2,7 @@ package org.stuvvion.stuvpayments.invoicing.adapter
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.reactor.awaitSingle
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -24,6 +26,7 @@ import org.stuvvion.stuvpayments.invoicing.application.EmissionPoint
 import org.stuvvion.stuvpayments.invoicing.application.InvoiceDraft
 import org.stuvvion.stuvpayments.invoicing.application.InvoiceIssuer
 import org.stuvvion.stuvpayments.invoicing.application.IssueReply
+import org.stuvvion.stuvpayments.invoicing.domain.AccessKey
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.Money
 
@@ -42,7 +45,7 @@ class StuvvionInvoiceIssuer(private val web: WebClient, private val url: String,
             put("emissionPointId", draft.emissionPointId.toString())
             put("issueDate", draft.issueDate.toString())
             putJsonObject("buyer") {
-                put("idType", when (b?.idType) { BuyerIdType.RUC -> "04"; BuyerIdType.CEDULA -> "05"; BuyerIdType.PASSPORT -> "06"; BuyerIdType.FOREIGN -> "08"; null -> "07" })
+                put("idType", when (b?.idType) { BuyerIdType.RUC -> "04"; BuyerIdType.CEDULA -> "05"; BuyerIdType.PASSPORT -> "06"; BuyerIdType.FOREIGN -> "08"; null -> FINAL_CONSUMER })
                 put("id", b?.idNumber ?: "9999999999999"); put("name", b?.name ?: "CONSUMIDOR FINAL"); b?.address?.let { put("address", it) }; if (draft.email.isNotEmpty()) put("email", draft.email)
             }
             putJsonArray("lines") {
@@ -53,9 +56,29 @@ class StuvvionInvoiceIssuer(private val web: WebClient, private val url: String,
         }.toString()
     }
 
-    override suspend fun issue(organizationId: UUID, idempotencyKey: String, request: String): IssueReply = document {
+    override fun creditNoteRequest(invoiceRequest: String, invoiceKey: AccessKey, issueDate: LocalDate): String? {
+        val invoice = Json.parseToJsonElement(invoiceRequest).jsonObject
+        if (invoice.getValue("buyer").jsonObject.str("idType") == FINAL_CONSUMER) return null
+        return buildJsonObject {
+            put("emissionPointId", invoice.getValue("emissionPointId"))
+            putJsonObject("data") {
+                put("issueDate", issueDate.toString()); put("buyer", invoice.getValue("buyer")); put("reason", "Devolución del pago"); put("lines", invoice.getValue("lines"))
+                putJsonObject("support") { put("docCode", "01"); put("number", invoiceKey.number); put("issueDate", invoiceKey.issueDate.toString()) }
+                putJsonObject("additionalInfo") {
+                    (invoice["additionalInfo"] as? JsonObject)?.forEach { (k, v) -> put(k, v) }
+                    // En las notas de crédito, Facturación toma de aquí el correo al que envía el comprobante.
+                    invoice.getValue("buyer").jsonObject.str("email")?.let { put("Email", it) }
+                }
+            }
+        }.toString()
+    }
+
+    override suspend fun issue(organizationId: UUID, idempotencyKey: String, request: String): IssueReply = post(organizationId, "invoices", idempotencyKey, request)
+    override suspend fun issueCreditNote(organizationId: UUID, idempotencyKey: String, request: String): IssueReply = post(organizationId, "credit-notes", idempotencyKey, request)
+
+    private suspend fun post(organizationId: UUID, path: String, idempotencyKey: String, request: String): IssueReply = document {
         call(organizationId) { token ->
-            web.post().uri("$url/api/v1/invoices").headers { it.setBearerAuth(token); it.set("Idempotency-Key", idempotencyKey) }.contentType(MediaType.APPLICATION_JSON).bodyValue(request)
+            web.post().uri("$url/api/v1/$path").headers { it.setBearerAuth(token); it.set("Idempotency-Key", idempotencyKey) }.contentType(MediaType.APPLICATION_JSON).bodyValue(request)
         }
     }
 
@@ -112,6 +135,7 @@ class StuvvionInvoiceIssuer(private val web: WebClient, private val url: String,
     private fun JsonObject.uuid(k: String): UUID = UUID.fromString(str(k))
 
     private companion object {
+        const val FINAL_CONSUMER = "07"
         val TIMEOUT: Duration = Duration.ofSeconds(20)
         val VAT = mapOf("0" to "ZERO", "5" to "FIVE", "12" to "TWELVE", "13" to "THIRTEEN", "14" to "FOURTEEN", "15" to "FIFTEEN")
         /** Formas de pago del SRI. Nuvei no dice en su aviso si la tarjeta es de débito (16): toda tarjeta va como crédito (19), igual que en Management. */

@@ -24,7 +24,9 @@ import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.reactive.server.WebTestClient
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
+import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcCreditNoteRepository
 import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcInvoiceRepository
+import org.stuvvion.stuvpayments.invoicing.application.CreditNoteService
 import org.stuvvion.stuvpayments.invoicing.application.InvoiceIssuer
 import org.stuvvion.stuvpayments.invoicing.application.InvoicingService
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
@@ -49,7 +51,7 @@ class InvoiceFlowIT {
     @BeforeEach fun setUp() {
         http = WebTestClient.bindToApplicationContext(context).apply(SecurityMockServerConfigurers.springSecurity()).build()
         reply = 202 to ""; state = "AUTHORIZED"; sent.clear(); issued.clear()
-        sql("UPDATE invoice SET next_attempt_at = NULL")
+        sql("UPDATE invoice SET next_attempt_at = NULL, refunded_at = NULL; UPDATE credit_note SET next_attempt_at = NULL")
     }
 
     private fun client(role: String = "OWNER") = http.mutateWith(mockJwt().jwt { it.subject("ana").claim("org_id", org.toString()).claim("role", role) })
@@ -71,7 +73,9 @@ class InvoiceFlowIT {
     }
     /** Procesa la cola como si hubieran pasado esos minutos. */
     private fun run(minutes: Long = 0) = runBlocking {
-        InvoicingService(R2dbcInvoiceRepository(db), receivables, issuer, tx, Clock.fixed(Instant.now().plus(Duration.ofMinutes(minutes)), ZoneOffset.UTC)).processDue()
+        val clock = Clock.fixed(Instant.now().plus(Duration.ofMinutes(minutes)), ZoneOffset.UTC)
+        InvoicingService(R2dbcInvoiceRepository(db), receivables, issuer, tx, clock).processDue()
+        CreditNoteService(R2dbcCreditNoteRepository(db), R2dbcInvoiceRepository(db), issuer, tx, clock).processDue()
     }
     private fun invoice(id: String) = client("MEMBER").get().uri("/api/v1/obligations/$id/invoice").exchange().expectStatus().isOk.json()
     private fun status(id: String) = invoice(id)["status"].stringValue()
@@ -123,14 +127,58 @@ class InvoiceFlowIT {
         run(); assertEquals("AUTHORIZED", status(id)); assertEquals(2, sent.map { it.first }.distinct().size)
     }
 
-    @Test fun `a refund cancels an unsent invoice and asks for a credit note after it`() {
+    @Test fun `a refund cancels an unsent invoice and credits an issued one`() {
         settings(); val unsent = paid(); refund(unsent); run()
         assertEquals("CANCELLED", status(unsent)); assertEquals(0, sent.size)
-        val id = paid(); run(); refund(id)
-        assertTrue(invoice(id)["needsCreditNote"].booleanValue()); assertEquals(listOf(id), attention())
-        fun note(role: String) = client(role).post().uri("/api/v1/obligations/$id/invoice/credit-note").with("""{"number":"001-001-000000009"}""")
-        note("MEMBER").expectStatus().isForbidden; note("OWNER").expectStatus().isNoContent
-        assertEquals(emptyList(), attention()); note("OWNER").expectStatus().isEqualTo(409)
+        val id = paid(); run(); refund(id); run()
+        val note = invoice(id)
+        assertEquals("AUTHORIZED 001-002-000000009 false", "${note["creditNoteStatus"].stringValue()} ${note["creditNote"].stringValue()} ${note["needsCreditNote"].booleanValue()}")
+        val body = JSON.readTree(sent.last().second); val data = body["data"]
+        assertEquals("$POINT 01 001-002-000000009 2026-12-22", "${body["emissionPointId"].stringValue()} ${data["support"]["docCode"].stringValue()} ${data["support"]["number"].stringValue()} ${data["support"]["issueDate"].stringValue()}")
+        assertEquals("1710034065 100.00 FIFTEEN", "${data["buyer"]["id"].stringValue()} ${data["lines"][0]["unitPrice"].stringValue()} ${data["lines"][0]["vat"].stringValue()}")
+        assertEquals("luz@example.com", data["additionalInfo"]["Email"].stringValue())
+        assertEquals("%PDF", client("MEMBER").get().uri("/api/v1/obligations/$id/credit-note.pdf").exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody)
+        run(); assertEquals(2, sent.size); assertEquals(emptyList(), attention())
+    }
+
+    @Test fun `a payment refunded while its invoice waits for the SRI also gets its credit note`() {
+        settings(); val id = paid(); state = "SUBMITTED"; run(); refund(id); run()
+        assertEquals("SENT", status(id)); assertEquals(1, sent.size)
+        state = "AUTHORIZED"; settings(false); run(2)
+        assertEquals("AUTHORIZED", invoice(id)["creditNoteStatus"].stringValue()); assertEquals(1, sent.count { "support" in it.second })
+    }
+
+    @Test fun `a lost answer or an outage never issues two credit notes`() {
+        settings(); val id = paid(); run(); refund(id)
+        reply = 503 to ""; run(); reply = 409 to ""; run(2); assertEquals("PENDING", invoice(id)["creditNoteStatus"].stringValue()); assertEquals(emptyList(), attention())
+        reply = 202 to ""; run(6)
+        assertEquals("AUTHORIZED", invoice(id)["creditNoteStatus"].stringValue()); assertEquals(1, issued.keys.count { "-nc-" in it }); assertEquals(1, sent.map { it.first }.filter { "-nc-" in it }.distinct().size)
+    }
+
+    @Test fun `a rejected credit note can be sent again or solved by hand`() {
+        settings(); val id = paid(); run(); refund(id)
+        reply = 422 to """{"detail":"support.number"}"""; run()
+        assertTrue(invoice(id)["creditNoteError"].stringValue().contains("support.number")); assertEquals(listOf(id), attention())
+        fun retry(role: String) = client(role).post().uri("/api/v1/obligations/$id/invoice/credit-note/retry").exchange()
+        retry("MEMBER").expectStatus().isForbidden; retry("OWNER").expectStatus().isNoContent; retry("OWNER").expectStatus().isEqualTo(409)
+        reply = 202 to ""; run()
+        assertEquals("AUTHORIZED", invoice(id)["creditNoteStatus"].stringValue()); assertEquals(emptyList(), attention())
+    }
+
+    @Test fun `an invoice to the final consumer admits no credit note and waits for a person`() {
+        settings(); val id = paid(2_000, null, 0); run(); refund(id); run()
+        assertEquals("NOT_ALLOWED", invoice(id)["creditNoteStatus"].stringValue()); assertEquals(1, sent.size); assertEquals(listOf(id), attention())
+        client().post().uri("/api/v1/obligations/$id/invoice/credit-note/retry").exchange().expectStatus().isEqualTo(409)
+        fun record(role: String) = client(role).post().uri("/api/v1/obligations/$id/invoice/credit-note").with("""{"number":"Acta 12"}""")
+        record("MEMBER").expectStatus().isForbidden; record("OWNER").expectStatus().isNoContent
+        assertEquals(emptyList(), attention()); record("OWNER").expectStatus().isEqualTo(409)
+    }
+
+    @Test fun `after erasing the email the credit note is still issued without it`() {
+        settings(); val id = paid(); run(); assertTrue("luz@example.com" in sent.single().second)
+        client().post().uri("/api/v1/personal-data/erasures").with("""{"identifier":"luz@example.com"}""").expectStatus().isOk
+        refund(id); run()
+        assertEquals("AUTHORIZED", invoice(id)["creditNoteStatus"].stringValue()); assertTrue("luz@example.com" !in sent.last().second && "1710034065" in sent.last().second)
     }
 
     @Test fun `the owner chooses one of the issuer's points and totals never exceed what was paid`() {
@@ -148,13 +196,15 @@ class InvoiceFlowIT {
         private val POINT = UUID.randomUUID()
         private val ISSUER = UUID.randomUUID()
         private const val LUZ = """{"idType":"CEDULA","idNumber":"1710034065","name":"Luz Paz"}"""
+        /** 22/12/2026, factura 001-002-000000009. */
+        private const val KEY = "2212202601179001691900110010020000000091234567811"
         /** Clave y cuerpo de cada envío. */
         private val sent = CopyOnWriteArrayList<Pair<String, String>>()
         private val issued = java.util.concurrent.ConcurrentHashMap<String, UUID>()
         private val tokensFor = CopyOnWriteArrayList<String>()
         @Volatile private var reply = 202 to ""
         @Volatile private var state = "AUTHORIZED"
-        private fun document(id: Any) = """{"id":"$id","state":"$state","accessKey":"k1","authorizationNumber":"n1","authorizedAt":"2026-12-23T10:00:00Z"}"""
+        private fun document(id: Any) = """{"id":"$id","state":"$state","accessKey":"$KEY","authorizationNumber":"n1","authorizedAt":"2026-12-23T10:00:00Z"}"""
 
         private val server = HttpServer.create().port(0).route { r ->
             r.post("/api/v1/oauth/token") { _, res -> res.sendString(Mono.just("""{"access_token":"service","expires_in":300}""")) }
@@ -164,7 +214,7 @@ class InvoiceFlowIT {
             }
             r.get("/api/v1/issuers") { _, res -> res.sendString(Mono.just("""[{"id":"$ISSUER","legalName":"Andes SA","tradeName":"Colegio Andes","environment":1,"hasCertificate":true}]""")) }
             r.get("/api/v1/issuers/$ISSUER/emission-points") { _, res -> res.sendString(Mono.just("""[{"id":"$POINT","establishmentCode":"001","code":"002","active":true}]""")) }
-            r.post("/api/v1/invoices") { req, res ->
+            for (path in listOf("invoices", "credit-notes")) r.post("/api/v1/$path") { req, res ->
                 req.receive().aggregate().asString().flatMap {
                     val key = req.requestHeaders()["Idempotency-Key"]
                     sent += key to it

@@ -6,4 +6,6 @@ import java.util.UUID
 interface PersonalDataHolder {
     /** [complete] false: solo los datos de contacto, porque el resto debe conservarse. */
     suspend fun erase(obligationId: UUID, complete: Boolean)
+    /** Cobros en los que este módulo guarda [identifier] y que por el cobro mismo no se encontrarían. */
+    suspend fun holding(organizationId: UUID, identifier: String): List<UUID> = emptyList()
 }

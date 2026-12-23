@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import org.stuvvion.stuvpayments.collections.api.Buyer
+import org.stuvvion.stuvpayments.invoicing.domain.AccessKey
 import org.stuvvion.stuvpayments.invoicing.domain.Invoice
 import org.stuvvion.stuvpayments.invoicing.domain.InvoicingSettings
 import org.stuvvion.stuvpayments.invoicing.domain.TaxBreakdown
@@ -14,6 +15,7 @@ interface InvoiceRepository {
     suspend fun save(settings: InvoicingSettings)
     suspend fun insert(invoice: Invoice)
     suspend fun byObligation(organizationId: UUID, obligationId: UUID): Invoice?
+    suspend fun byPayment(paymentId: UUID): Invoice?
     /** Bloquea la fila hasta el fin de la transacción. */
     suspend fun lock(obligationId: UUID): Invoice?
     /** Toma la siguiente que toca y la aparta hasta [until], para que otro servidor no la procese a la vez. */
@@ -23,7 +25,7 @@ interface InvoiceRepository {
     /** Anota la devolución. Si aún no se había enviado, la cancela. */
     suspend fun refunded(obligationId: UUID, at: Instant)
     suspend fun setCreditNote(paymentId: UUID, number: String, at: Instant)
-    /** Vacía la solicitud guardada, que lleva los datos del cliente, salvo si todavía se está emitiendo. Con [complete], también el nombre y la referencia. */
+    /** Quita el correo de las solicitudes guardadas, salvo si todavía se están emitiendo. Con [complete], las vacía y borra también el nombre y la referencia. */
     suspend fun erase(obligationId: UUID, complete: Boolean)
     /** Las que necesitan que alguien haga algo, de la más reciente a la más antigua. */
     suspend fun attention(organizationId: UUID, limit: Int): List<Invoice>
@@ -51,6 +53,12 @@ interface InvoiceIssuer {
     val configured: Boolean
     /** Solicitud lista para enviar, o null si Facturación no admite ese porcentaje de IVA. */
     fun request(draft: InvoiceDraft): String?
+    /**
+     * Nota de crédito por el total de la factura emitida con [invoiceRequest] y [invoiceKey]. null si fue a consumidor final: el SRI no lo admite desde el 1 de enero de 2026
+     * (Resoluciones NAC-DGERCGC25-00000014 y 17, https://nmslaw.com.ec/blog/2026/01/04/anulacion-comprobantes-electronicos-2026-ecuador/).
+     */
+    fun creditNoteRequest(invoiceRequest: String, invoiceKey: AccessKey, issueDate: LocalDate): String?
+    suspend fun issueCreditNote(organizationId: UUID, idempotencyKey: String, request: String): IssueReply
     suspend fun issue(organizationId: UUID, idempotencyKey: String, request: String): IssueReply
     suspend fun status(organizationId: UUID, id: UUID): IssueReply
     /** @throws org.stuvvion.stuvpayments.shared.domain.ConflictException si Facturación no responde o no lo permite. */
