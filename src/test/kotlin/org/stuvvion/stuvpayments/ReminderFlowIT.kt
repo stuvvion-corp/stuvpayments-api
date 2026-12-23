@@ -171,7 +171,10 @@ class ReminderFlowIT {
         assertEquals("3 1 4 1 100", listOf("open", "overdue", "received", "answered", "onTimePercent").joinToString(" ") { s[it].intValue().toString() })
 
         client().post().uri("/api/v1/obligations/$id/cancel").exchange().expectStatus().isOk
-        assertEquals(1, client().post().uri("/api/v1/personal-data/erasures").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"identifier":"leo@otro.ec"}""").exchange().expectStatus().isOk.json()["erased"].intValue())
+        fun erase() = client().post().uri("/api/v1/personal-data/erasures").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"identifier":"leo@otro.ec"}""").exchange().expectStatus().isOk.json()
+        assertEquals(1, erase()["pending"].intValue()); assertEquals(3, claims(false).size()) // hay que responder antes
+        claims(false).forEach { answer(it["id"].stringValue()).expectStatus().isOk }
+        assertEquals(1, erase()["erased"].intValue())
         assertTrue(client().get().uri("/api/v1/obligations/$id/claims").exchange().json().toString().let { "Leo" !in it && "0991234567" !in it && "ventanilla" !in it })
     }
 

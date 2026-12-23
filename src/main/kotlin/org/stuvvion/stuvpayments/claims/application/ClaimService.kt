@@ -103,6 +103,8 @@ class ClaimService(private val repo: ClaimRepository, private val receivables: R
     }
 
     override suspend fun holding(organizationId: UUID, identifier: String): List<UUID> = repo.contactOf(organizationId, identifier)
+    /** Sin el contacto no se le podría responder. */
+    override suspend fun unresolved(obligationId: UUID): Boolean = repo.ofObligation(obligationId).any { it.answeredAt == null }
     override suspend fun erase(obligationId: UUID, complete: Boolean) = repo.erase(obligationId, complete)
 
     companion object {
