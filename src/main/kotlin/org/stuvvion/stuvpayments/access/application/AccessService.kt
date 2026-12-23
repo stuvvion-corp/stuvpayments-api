@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import org.stuvvion.stuvpayments.access.api.MemberAccessApi
 import org.stuvvion.stuvpayments.access.domain.AccessSchedule
 import org.stuvvion.stuvpayments.access.domain.AccessWindow
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
@@ -15,12 +16,22 @@ interface AccessRepository {
     suspend fun all(organizationId: UUID): List<AccessSchedule>
     suspend fun save(schedule: AccessSchedule)
     suspend fun remove(organizationId: UUID, userId: String?, by: String, at: Instant)
+    suspend fun readOnly(organizationId: UUID, userId: String): Boolean
+    suspend fun readOnlyMembers(organizationId: UUID): List<String>
+    suspend fun setReadOnly(organizationId: UUID, userId: String, readOnly: Boolean, by: String, at: Instant)
 }
 
-class AccessService(private val repo: AccessRepository, private val clock: Clock) {
+class AccessService(private val repo: AccessRepository, private val clock: Clock) : MemberAccessApi {
     suspend fun effective(organizationId: UUID, userId: String): AccessSchedule? = repo.effective(organizationId, userId)
     suspend fun allowed(organizationId: UUID, userId: String): Boolean = repo.effective(organizationId, userId)?.allows(clock.instant()) ?: true
     suspend fun all(organizationId: UUID): List<AccessSchedule> = repo.all(organizationId)
+
+    override suspend fun readOnly(organizationId: UUID, userId: String): Boolean = repo.readOnly(organizationId, userId)
+    suspend fun readOnlyMembers(organizationId: UUID): List<String> = repo.readOnlyMembers(organizationId)
+    suspend fun setReadOnly(organizationId: UUID, userId: String, readOnly: Boolean, by: String) {
+        if (userId.isBlank() || userId.length > 100) throw InvalidInputException("userId is not valid")
+        repo.setReadOnly(organizationId, userId, readOnly, by, clock.instant().truncatedTo(ChronoUnit.MICROS))
+    }
 
     /** Sin regla propia, a la persona se le aplica la general; sin regla general no hay restricción. */
     suspend fun remove(organizationId: UUID, userId: String?, by: String) = repo.remove(organizationId, userId, by, clock.instant().truncatedTo(ChronoUnit.MICROS))

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.ApplicationContext
+import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers
 import org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.mockJwt
@@ -42,6 +43,7 @@ class CollectFlowIT {
     @BeforeEach fun setUp() {
         http = WebTestClient.bindToApplicationContext(context).apply(SecurityMockServerConfigurers.springSecurity()).build()
         nuveiStatus = 200
+        refundReply = 200 to """{"status":"success","detail":"Completed"}"""
         accountId = connect(org)
     }
 
@@ -252,7 +254,7 @@ class CollectFlowIT {
                 """WITH n AS (SELECT gen_random_uuid() o, gen_random_uuid() l, i FROM generate_series(1, 1000) i),
                    a AS (INSERT INTO obligation SELECT o, '$org', 'M' || i, o::text, o::text, '', 'x', 'x@x.ec', 'x', 1000 + i, 0, NULL, 'PAID', now(), now() FROM n),
                    b AS (INSERT INTO payment_link SELECT l, '$org', o, 'https://x', 'CLOSED', now(), now() FROM n)
-                   INSERT INTO payment (id, org_id, obligation_id, link_id, provider_tx, amount_cents, excess, status, approved_at) SELECT o, '$org', o, l, 'M-' || i, 1000 + i, false, 'APPROVED', now() FROM n""",
+                   INSERT INTO payment (id, org_id, obligation_id, link_id, provider_tx, amount_cents, excess, status, approved_at, business_date) SELECT o, '$org', o, l, 'M-' || i, 1000 + i, false, 'APPROVED', now(), current_date FROM n""",
             )
         }
         val rows = (1..1000).joinToString("\n") { "M-$it,${"%d.%02d".format((1000 + it) / 100, (1000 + it) % 100)},9.00,2026-12-23" }
@@ -287,6 +289,140 @@ class CollectFlowIT {
         client().delete().uri("/api/v1/access/schedules?userId=ana").exchange().expectStatus().isNoContent; assertEquals(403, list("MEMBER"))
         client().delete().uri("/api/v1/access/schedules").exchange().expectStatus().isNoContent; assertEquals(200, list("MEMBER"))
         assertEquals(1, client().get().uri("/api/v1/access/schedules").exchange().json().size())
+    }
+
+    // ---- reembolsos ----
+    private fun payment(d: Debt) = d.detail()["payments"][0]
+    private fun refund(d: Debt, role: String = "OWNER") = client(role = role).post().uri("/api/v1/payments/${payment(d)["id"].stringValue()}/refund").exchange()
+
+    @Test fun `a refund is asked once and also accepts the later notice`() {
+        val d = Debt(); val ref = d.open(); val t = tx(); notice(t, ref)
+        val before = refundsAsked.size
+        refund(d, "MEMBER").expectStatus().isForbidden
+        assertEquals("REVERSED", refund(d).expectStatus().isOk.json()["status"].stringValue())
+        assertEquals("REFUNDED", d.status())
+        assertEquals(before + 1, refundsAsked.size)
+        assertEquals(t, JSON.readTree(refundsAsked.last())["transaction"]["id"].stringValue())
+        assertEquals(200, notice(t, ref, status = 2, detail = 7))
+        assertEquals(11_500L, balances()["REFUNDS"])
+        refund(d).expectStatus().isEqualTo(409)
+        client(UUID.randomUUID()).post().uri("/api/v1/payments/${payment(d)["id"].stringValue()}/refund").exchange().expectStatus().isNotFound
+    }
+
+    @Test fun `a refund is only final when Nuvei says so`() {
+        val d = Debt(); val ref = d.open(); val t = tx(); notice(t, ref)
+        refundReply = 200 to """{"status":"failure","detail":"x"}"""
+        refund(d).expectStatus().isEqualTo(409)
+        refundReply = 400 to """{"error":{"type":"x"}}"""
+        refund(d).expectStatus().isEqualTo(409)
+        refundReply = 200 to """{"status":"pending","detail":"Waiting gateway confirmation"}"""
+        assertEquals("APPROVED", refund(d).expectStatus().isOk.json()["status"].stringValue())
+        assertEquals("PAID", d.status())
+        refund(d).expectStatus().isEqualTo(409)
+        notice(t, ref, status = 2, detail = 7)
+        assertEquals("REFUNDED", d.status())
+        // Sin respuesta clara no se repite enseguida: pudo haberse hecho.
+        val e = Debt(); notice(tx(), e.open())
+        refundReply = 503 to "{}"
+        refund(e).expectStatus().isEqualTo(502)
+        assertEquals("PAID", e.status())
+        refund(e).expectStatus().isEqualTo(409)
+    }
+
+    // ---- pagos en caja ----
+    private fun direct(d: Debt, body: String = """{"channel":"CASH","amountCents":11500,"receipt":"R-77"}""") =
+        client(role = "MEMBER").post().uri("/api/v1/obligations/${d.id}/payments").contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange()
+
+    @Test fun `a cash payment is recorded once and never waits for Nuvei`() {
+        val d = Debt(); val ref = d.open()
+        direct(d, """{"channel":"CASH","amountCents":1}""").expectStatus().isBadRequest
+        direct(d, """{"channel":"CARD","amountCents":11500}""").expectStatus().isBadRequest
+        val pool = Executors.newFixedThreadPool(5)
+        val codes = List(5) { pool.submit<Int> { direct(d).returnResult(Void::class.java).status.value() } }.map { it.get() }
+        pool.shutdown()
+        assertEquals(listOf(201, 409, 409, 409, 409), codes.sorted())
+        assertEquals("ana", payment(d)["recordedBy"].stringValue())
+        assertTrue(d.html().contains("R-77"))
+        assertEquals(mapOf("CLIENT_DIRECT" to 11_500L, "CLIENT_INCOME" to -11_500L, "PAYER_RECEIVABLE" to 0L), balances())
+        assertEquals(0, client().get().uri("/api/v1/payments/unsettled").exchange().json().size())
+        // Quien ya estaba pagando con tarjeta: queda aparte para devolverlo.
+        notice(tx(), ref); assertEquals(listOf("EXCESS_PAYMENT"), kinds())
+        val asked = refundsAsked.size
+        val cash = d.detail()["payments"].toList().first { it["channel"].stringValue() == "CASH" }["id"].stringValue()
+        client().post().uri("/api/v1/payments/$cash/refund").exchange().expectStatus().isOk
+        assertEquals("REFUNDED", d.status()); assertEquals(0L, balances()["CLIENT_DIRECT"]); assertEquals(asked, refundsAsked.size)
+    }
+
+    // ---- control ----
+    @Test fun `the calendar decides the accounting day and the reports add up`() {
+        val body = """{"cutoff":"00:00","skipWeekends":false,"holidays":[]}"""
+        fun save(role: String) = client(role = role).put().uri("/api/v1/collection-calendar").contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange()
+        direct(Debt()).expectStatus().isCreated
+        save("MEMBER").expectStatus().isForbidden; save("OWNER").expectStatus().isOk
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("America/Guayaquil")); val next = today.plusDays(1)
+        val card = Debt(); notice(tx(), card.open()); refund(card).expectStatus().isOk
+        val days = client(role = "MEMBER").get().uri("/api/v1/reports/daily?from=$today&to=$next").exchange().expectStatus().isOk.json().toList()
+        assertEquals(listOf("$next CARD 11500 11500 0", "$today CASH 11500 0 11500"),
+            days.map { "${it["day"].stringValue()} ${it["channel"].stringValue()} ${it["grossCents"]} ${it["refundCents"]} ${it["netCents"]}" })
+        val csv = client().get().uri("/api/v1/reports/payments.csv?from=$today&to=$next").exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
+        assertEquals(4, csv.split("\r\n").size) // cabecera, dos pagos y el final
+        assertTrue(csv.contains("Efectivo") && csv.contains("115,00") && csv.contains("Pensión enero"))
+        client().get().uri("/api/v1/reports/daily.csv?from=$today&to=$next").exchange().expectStatus().isOk
+        client().get().uri("/api/v1/reports/daily?from=$next&to=$today").exchange().expectStatus().isBadRequest
+    }
+
+    @Test fun `every change is logged with who, where and the result, and cannot be edited`() {
+        val d = Debt()
+        client(role = "MEMBER").post().uri("/api/v1/obligations/${d.id}/cancel").header("X-Forwarded-For", "200.1.2.3").exchange().expectStatus().isForbidden
+        schedule("[]").expectStatus().isOk
+        client(role = "MEMBER").post().uri("/api/v1/obligations/${d.id}/cancel").exchange().expectStatus().isForbidden
+        val log = client().get().uri("/api/v1/audit").exchange().expectStatus().isOk.json().toList()
+        assertEquals(listOf("POST /api/v1/obligations/{id}/cancel 403", "PUT /api/v1/access/schedules 200", "POST /api/v1/obligations/{id}/cancel 403", "POST /api/v1/obligations 201", "PUT /api/v1/nuvei-account 200"),
+            log.map { "${it["action"].stringValue()} ${it["status"]}" })
+        assertEquals("ana", log[0]["actor"].stringValue()); assertTrue(log[0]["target"].stringValue().contains(d.id))
+        assertEquals(0, client(UUID.randomUUID()).get().uri("/api/v1/audit").exchange().json().size())
+        client().get().uri("/api/v1/reports/audit.csv?from=2026-01-01&to=2026-12-31").exchange().expectStatus().isOk
+        DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { c ->
+            for (q in listOf("UPDATE audit_event SET actor = 'x'", "DELETE FROM audit_event", "TRUNCATE audit_event")) assertFailsWith<java.sql.SQLException>(q) { c.createStatement().execute(q) }
+        }
+    }
+
+    @Test fun `a read-only person sees everything and changes nothing`() {
+        fun set(on: Boolean, role: String = "OWNER") = client(role = role).put().uri("/api/v1/access/read-only/ana").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"readOnly":$on}""").exchange()
+        client(role = "MEMBER").get().uri("/api/v1/audit").exchange().expectStatus().isForbidden
+        set(true, "MEMBER").expectStatus().isForbidden
+        set(true).expectStatus().isNoContent
+        assertEquals("read_only", request("clave-0009", "RO", role = "MEMBER").expectStatus().isForbidden.json()["code"].stringValue())
+        client(role = "MEMBER").get().uri("/api/v1/obligations").exchange().expectStatus().isOk
+        client(role = "MEMBER").get().uri("/api/v1/audit").exchange().expectStatus().isOk
+        assertTrue(client(role = "MEMBER").get().uri("/api/v1/access/me").exchange().json()["readOnly"].booleanValue())
+        assertEquals("ana", client().get().uri("/api/v1/access/read-only").exchange().json()[0].stringValue())
+        set(false).expectStatus().isNoContent
+        request("clave-0009", "RO", role = "MEMBER").expectStatus().isCreated
+    }
+
+    // ---- claves de API ----
+    @Test fun `another system can only charge and read with its key until it is revoked`() {
+        fun create(role: String) = client(role = role).post().uri("/api/v1/api-keys").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"name":"Sistema municipal"}""").exchange()
+        create("MEMBER").expectStatus().isForbidden
+        val key = create("OWNER").expectStatus().isCreated.json()
+        val secret = key["secret"].stringValue()
+        schedule("[]").expectStatus().isOk // el horario es para personas
+        fun call(method: HttpMethod, uri: String, body: String? = null, with: String = secret) =
+            http.method(method).uri(uri).header("X-Api-Key", with).header("Idempotency-Key", "api-$uri").contentType(MediaType.APPLICATION_JSON).also { if (body != null) it.bodyValue(body) }.exchange()
+        val get = HttpMethod.GET; val post = HttpMethod.POST
+        val debt = call(post, "/api/v1/obligations", """{"reference":"PREDIO-1","payerName":"Luz","payerEmail":"l@x.ec","concept":"Predio","amountCents":500,"vatPercent":0}""").expectStatus().isCreated.json()
+        assertEquals(debt["id"], call(get, "/api/v1/obligations?reference=PREDIO-1").expectStatus().isOk.json()[0]["id"])
+        call(post, "/api/v1/obligations/${debt["id"].stringValue()}/payments", """{"channel":"OTHER","amountCents":500}""").expectStatus().isCreated
+        for (u in listOf("/api/v1/audit", "/api/v1/nuvei-account", "/api/v1/api-keys", "/api/v1/ai/tokens")) call(get, u).expectStatus().isForbidden
+        call(post, "/api/v1/obligations/${debt["id"].stringValue()}/cancel").expectStatus().isForbidden
+        call(get, "/api/v1/obligations", with = "stpv_no").expectStatus().isUnauthorized
+        assertEquals("API: Sistema municipal", client().get().uri("/api/v1/audit").exchange().json()[0]["actor"].stringValue())
+        val all = client().get().uri("/api/v1/api-keys").exchange().expectStatus().isOk.json()
+        assertFalse(all.toString().contains(secret))
+        client().delete().uri("/api/v1/api-keys/${key["id"].stringValue()}").exchange().expectStatus().isNoContent
+        call(get, "/api/v1/obligations").expectStatus().isUnauthorized
+        assertEquals(0L, sql("SELECT count(*) FROM api_key WHERE key_hash = '$secret'"))
     }
 
     // ---- firma ----
@@ -332,8 +468,16 @@ class CollectFlowIT {
         private val counter = AtomicInteger()
         private val orders = CopyOnWriteArrayList<String>()
         @Volatile private var nuveiStatus = 200
+        private val refundsAsked = CopyOnWriteArrayList<String>()
+        @Volatile private var refundReply = 200 to ""
 
         private val nuvei = HttpServer.create().port(0).route { r ->
+            r.post("/v2/transaction/refund/") { req, res ->
+                req.receive().aggregate().asString().flatMap { body ->
+                    refundsAsked += body
+                    res.status(refundReply.first).sendString(Mono.just(refundReply.second)).then()
+                }
+            }
             r.post("/linktopay/init_order/") { req, res ->
                 req.receive().aggregate().asString().flatMap { body ->
                     if (nuveiStatus == 200) orders += body
@@ -358,6 +502,7 @@ class CollectFlowIT {
             registry.add("MANAGEMENT_JWKS_URI") { "http://management.invalid/.well-known/jwks.json" }
             registry.add("PUBLIC_URL") { "https://cobros.example.com" }
             registry.add("CREDENTIALS_KEY") { "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=" }
+            registry.add("NUVEI_REFUND_TEST_URL") { "http://localhost:${nuvei.port()}" }
             registry.add("NUVEI_TEST_URL") { "http://localhost:${nuvei.port()}" }
         }
     }

@@ -3,15 +3,19 @@ package org.stuvvion.stuvpayments.collections.application
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import kotlinx.coroutines.flow.Flow
 import org.stuvvion.stuvpayments.accounts.api.NuveiCredentials
 import org.stuvvion.stuvpayments.collections.api.ReceivableFilter
+import org.stuvvion.stuvpayments.collections.domain.CollectionCalendar
 import org.stuvvion.stuvpayments.collections.domain.CollectionSummary
+import org.stuvvion.stuvpayments.collections.domain.DailyClose
 import org.stuvvion.stuvpayments.collections.domain.Incident
 import org.stuvvion.stuvpayments.collections.domain.IncidentKind
 import org.stuvvion.stuvpayments.collections.domain.Obligation
 import org.stuvvion.stuvpayments.collections.domain.ObligationStatus
 import org.stuvvion.stuvpayments.collections.domain.Payment
 import org.stuvvion.stuvpayments.collections.domain.PaymentLink
+import org.stuvvion.stuvpayments.collections.domain.PaymentReportRow
 import org.stuvvion.stuvpayments.collections.domain.ProviderNotice
 
 class StoredObligation(val obligation: Obligation, val requestHash: String)
@@ -26,6 +30,7 @@ interface CollectionRepository {
     suspend fun obligationByToken(token: String): Obligation?
     /** Bloquea la fila: serializa enlaces, pagos y anulaciones de una misma obligación. */
     suspend fun lockObligation(id: UUID): Obligation?
+    suspend fun obligationByReference(organizationId: UUID, reference: String): Obligation?
     suspend fun setStatus(id: UUID, status: ObligationStatus, at: Instant)
     suspend fun obligations(organizationId: UUID, status: ObligationStatus?, before: Obligation?, limit: Int): List<Obligation>
 
@@ -49,7 +54,9 @@ interface CollectionRepository {
     suspend fun payments(obligationId: UUID): List<Payment>
     suspend fun unsettled(organizationId: UUID, limit: Int): List<Payment>
     suspend fun insertPayment(p: Payment)
-    suspend fun reversePayment(id: UUID, at: Instant)
+    suspend fun payment(organizationId: UUID, id: UUID): Payment?
+    suspend fun setRefundRequested(id: UUID, at: Instant?)
+    suspend fun reversePayment(id: UUID, at: Instant, businessDate: LocalDate)
     suspend fun settlePayment(id: UUID, netCents: Long, at: Instant)
 
     /** Idempotente por tipo y transacción. */
@@ -57,6 +64,12 @@ interface CollectionRepository {
     suspend fun incidents(organizationId: UUID, resolved: Boolean, limit: Int): List<Incident>
     suspend fun incident(organizationId: UUID, id: UUID): Incident?
     suspend fun resolveIncident(organizationId: UUID, id: UUID, by: String, resolution: String, at: Instant): Boolean
+
+    suspend fun calendar(organizationId: UUID): CollectionCalendar?
+    suspend fun saveCalendar(organizationId: UUID, calendar: CollectionCalendar, by: String, at: Instant)
+    suspend fun dailyCloses(organizationId: UUID, from: LocalDate, to: LocalDate): List<DailyClose>
+    /** Pagos cobrados o devueltos en esos días contables. */
+    fun paymentReport(organizationId: UUID, from: LocalDate, to: LocalDate): Flow<PaymentReportRow>
     /** Serializa los avisos de una misma transacción hasta que termine la transacción de base de datos. */
     suspend fun lockTransaction(organizationId: UUID, providerTx: String)
 }
@@ -66,6 +79,13 @@ class LinkRequest(val credentials: NuveiCredentials, val link: PaymentLink, val 
 interface LinkGateway {
     /** Devuelve la dirección de pago. @throws org.stuvvion.stuvpayments.shared.domain.ProviderException */
     suspend fun create(request: LinkRequest): String
+}
+
+enum class RefundOutcome { DONE, /** Lo confirmará un aviso. */ PENDING, REJECTED }
+
+interface RefundGateway {
+    /** Devuelve el total de una transacción. @throws org.stuvvion.stuvpayments.shared.domain.ProviderException si no se sabe qué pasó. */
+    suspend fun refund(credentials: NuveiCredentials, providerTx: String): RefundOutcome
 }
 
 interface NoticeVerifier {

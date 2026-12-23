@@ -3,13 +3,14 @@ package org.stuvvion.stuvpayments.access.adapter
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
-import org.springframework.http.MediaType
 import org.springframework.http.server.reactive.ServerHttpRequest
 import org.springframework.security.core.Authentication
 import org.springframework.security.core.context.ReactiveSecurityContextHolder
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -23,9 +24,11 @@ import kotlinx.coroutines.reactor.mono
 import org.stuvvion.stuvpayments.access.application.AccessService
 import org.stuvvion.stuvpayments.access.domain.AccessSchedule
 import org.stuvvion.stuvpayments.access.domain.AccessWindow
+import org.stuvvion.stuvpayments.shared.adapter.ApiKeyAuthentication
 import org.stuvvion.stuvpayments.shared.adapter.isOwner
 import org.stuvvion.stuvpayments.shared.adapter.organizationId
 import org.stuvvion.stuvpayments.shared.adapter.owner
+import org.stuvvion.stuvpayments.shared.adapter.refuse
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 import reactor.core.publisher.Mono
 
@@ -35,7 +38,8 @@ data class WindowBody(val day: Int, val from: LocalTime, val to: LocalTime)
 class ScheduleRequest(val userId: String?, val timeZone: String = "America/Guayaquil", val windows: List<WindowBody>)
 data class ScheduleResponse(val userId: String?, val timeZone: String, val windows: List<WindowBody>, val updatedBy: String, val updatedAt: Instant)
 /** [schedule] null: sin restricción. */
-data class MyAccessResponse(val allowedNow: Boolean, val schedule: ScheduleResponse?)
+data class MyAccessResponse(val allowedNow: Boolean, val schedule: ScheduleResponse?, val readOnly: Boolean = false)
+class ReadOnlyRequest(val readOnly: Boolean)
 
 @RestController
 @RequestMapping("/api/v1/access")
@@ -46,7 +50,7 @@ class AccessController(private val access: AccessService) {
     suspend fun me(auth: Authentication): MyAccessResponse {
         val org = auth.organizationId()
         if (auth.isOwner()) return MyAccessResponse(true, null)
-        return MyAccessResponse(access.allowed(org, auth.name), access.effective(org, auth.name)?.view())
+        return MyAccessResponse(access.allowed(org, auth.name), access.effective(org, auth.name)?.view(), access.readOnly(org, auth.name))
     }
 
     @GetMapping("/schedules")
@@ -63,26 +67,41 @@ class AccessController(private val access: AccessService) {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     suspend fun remove(auth: Authentication, @RequestParam(required = false) userId: String?) = access.remove(auth.owner(), userId, auth.name)
 
+    /** Identificadores de las personas que solo consultan. */
+    @GetMapping("/read-only")
+    suspend fun readOnly(auth: Authentication): List<String> = access.readOnlyMembers(auth.owner())
+
+    @PutMapping("/read-only/{userId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    suspend fun setReadOnly(auth: Authentication, @PathVariable userId: String, @RequestBody body: ReadOnlyRequest) = access.setReadOnly(auth.owner(), userId, body.readOnly, auth.name)
+
     private fun invalidDay() = InvalidInputException("day must be 1-7")
     private fun AccessSchedule.view() = ScheduleResponse(userId, zone.id, windows.map { WindowBody(it.day.value, it.from, it.to) }, updatedBy, updatedAt)
 }
 
-/** Se evalúa en cada petición, no solo al entrar: al terminar el horario la sesión deja de servir. */
+/** Horario, solo lectura y alcance de las claves de API. Se evalúa en cada petición, no solo al entrar: al terminar el horario la sesión deja de servir. */
 class AccessScheduleFilter(private val access: AccessService) : WebFilter {
     override fun filter(exchange: ServerWebExchange, chain: WebFilterChain): Mono<Void> {
         if (!applies(exchange.request)) return chain.filter(exchange)
         return ReactiveSecurityContextHolder.getContext().mapNotNull<Authentication> { it.authentication }
-            .flatMap { auth -> if (auth.isOwner()) Mono.just(true) else mono { access.allowed(auth.organizationId(), auth.name) } }
-            .defaultIfEmpty(true)
-            .flatMap { allowed -> if (allowed) chain.filter(exchange) else refuse(exchange) }
+            .flatMap { auth -> if (auth.isOwner()) Mono.just(ALLOWED) else mono { refusal(auth, exchange.request) ?: ALLOWED } }
+            .defaultIfEmpty(ALLOWED)
+            .flatMap { if (it == ALLOWED) chain.filter(exchange) else exchange.refuse(HttpStatus.FORBIDDEN, it.first, it.second) }
     }
 
     private fun applies(request: ServerHttpRequest): Boolean = request.path.value().let { it.startsWith("/api/") && it != "/api/v1/access/me" }
 
-    private fun refuse(exchange: ServerWebExchange): Mono<Void> {
-        val body = """{"code":"outside_schedule","message":"access is not allowed at this time"}""".toByteArray()
-        exchange.response.statusCode = HttpStatus.FORBIDDEN
-        exchange.response.headers.contentType = MediaType.APPLICATION_JSON
-        return exchange.response.writeWith(Mono.just(exchange.response.bufferFactory().wrap(body)))
+    private suspend fun refusal(auth: Authentication, request: ServerHttpRequest): Pair<String, String>? = when {
+        auth is ApiKeyAuthentication -> if (API_KEY_SCOPE.matches(request.path.value())) null else "api_key_scope" to "this operation is not available with an API key"
+        !access.allowed(auth.organizationId(), auth.name) -> "outside_schedule" to "access is not allowed at this time"
+        request.method !in READS && access.readOnly(auth.organizationId(), auth.name) -> "read_only" to "this user can only read"
+        else -> null
+    }
+
+    private companion object {
+        val ALLOWED = "" to ""
+        val READS = setOf(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS)
+        /** Crear y consultar cobros, registrar pagos y descargar reportes. Lo que exige OWNER sigue sin estar permitido. */
+        val API_KEY_SCOPE = Regex("^/api/v1/(obligations(/[^/]+(/payments)?)?|summary|payments/unsettled|reports/[^/]+)$")
     }
 }

@@ -11,11 +11,12 @@ API y página de pago de STUVVION PAYMENTS: Spring Boot, Kotlin, WebFlux y Postg
 | `accounts` | Cuenta de Nuvei de cada cliente. Común |
 | `ledger` | Contabilidad de doble partida. Común |
 | `settlements` | Conciliación con el abono en el banco. Común |
-| `access` | Horarios en los que cada operador puede usar el sistema. Común |
+| `access` | Horarios, personas de solo lectura y claves de API. Común |
+| `audit` | Bitácora inalterable de cambios y descargas. Común |
 | `signatures` | Firma del cliente en pantalla y su evidencia. Común |
 | `ai` | Asistente con Amazon Bedrock y tokens prepagados. Común |
 | `reminders` | Recordatorios de pago por correo. Común |
-| `collections` | STUV COLLECT: deudas, página de pago y avisos |
+| `collections` | STUV COLLECT: deudas, página de pago, avisos, reembolsos, pagos en caja, cierre diario y reportes |
 
 ## STUV COLLECT
 
@@ -32,15 +33,22 @@ Cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nu
 
 ## API
 
-JWT de Management. Los operadores (`MEMBER`) consultan, crean cobros y toman firmas. Anular, conciliar, resolver diferencias, los horarios y la cuenta de Nuvei: solo `OWNER`. Importes en centavos de USD.
+JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#conectar-otro-sistema)). Los operadores (`MEMBER`) consultan, crean cobros, registran pagos en caja y toman firmas. Anular, reembolsar, conciliar, resolver diferencias, los horarios y la cuenta de Nuvei: solo `OWNER`. Importes en centavos de USD.
 
 | Ruta | Uso |
 |---|---|
 | `GET, PUT /api/v1/nuvei-account` | Cuenta de Nuvei. La clave no se devuelve nunca |
 | `POST /api/v1/obligations` | Crear deuda. Exige `Idempotency-Key`; misma clave con otros datos: 409 |
-| `GET /api/v1/obligations` | Lista. Filtros `status`, `before`, `limit` |
+| `GET /api/v1/obligations` | Lista. Filtros `status`, `before`, `limit`; `reference` busca una |
 | `GET /api/v1/obligations/{id}` | Detalle con sus pagos |
 | `POST /api/v1/obligations/{id}/cancel` | Anular una deuda pendiente |
+| `POST /api/v1/obligations/{id}/payments` | Registrar un pago en efectivo, por transferencia u otro medio |
+| `POST /api/v1/payments/{id}/refund` | Devolver un pago completo |
+| `GET, PUT /api/v1/collection-calendar` | Hora de corte, fines de semana y feriados |
+| `GET /api/v1/reports/daily`, `daily.csv`, `payments.csv`, `audit.csv` | Reportes entre `from` y `to`, hasta 366 días |
+| `GET /api/v1/audit` | Bitácora. Propietario y personas de solo lectura |
+| `GET /api/v1/access/read-only`, `PUT …/read-only/{userId}` | Personas que solo consultan |
+| `GET, POST, DELETE /api/v1/api-keys` | Claves para otros sistemas |
 | `GET /api/v1/summary` | Totales de la pantalla de inicio, calculados en la base |
 | `GET, POST /api/v1/obligations/{id}/signatures`, `GET …/signatures/statement` | Firmas del cliente y el texto que acepta |
 | `GET /api/v1/access/me` | Si la persona puede entrar ahora |
@@ -59,6 +67,25 @@ JWT de Management. Los operadores (`MEMBER`) consultan, crean cobros y toman fir
 Fuera de su horario, un operador recibe 403 con el código `outside_schedule`.
 
 El archivo de liquidación usa un [formato propio](docs/FORMATO_LIQUIDACION.md). El mismo archivo no se importa dos veces: para reintentar líneas desconocidas, súbelas en un archivo nuevo.
+
+## Conectar otro sistema
+
+El propietario crea una clave (`POST /api/v1/api-keys`); se muestra una sola vez y se puede revocar. Va en la cabecera `X-Api-Key` y solo sirve para crear y consultar deudas, registrar pagos, ver el resumen y descargar los reportes de cobros. No sirve para anular, reembolsar ni cambiar la configuración. No le aplica el horario de las personas.
+
+```
+curl -H "X-Api-Key: $CLAVE" "https://pay.stuvvion.com/api/v1/obligations?reference=PREDIO-1"
+```
+
+Todavía no avisamos al otro sistema cuando se paga: tiene que consultarlo.
+
+## Reembolsos
+
+Se devuelve el pago completo; Nuvei no documenta la devolución parcial para Ecuador. Si Nuvei confirma al momento, queda devuelto. Si responde que está pendiente, o no responde, sigue aprobado hasta que llegue su aviso, y no se puede volver a pedir hasta pasados 10 minutos. Un pago en caja solo se anota como devuelto: el dinero lo entrega el cliente.
+
+## Cierre diario y bitácora
+
+- Cada pago guarda su **día contable** al registrarse. Lo cobrado desde la hora de corte pasa al día siguiente, saltando feriados y fines de semana si así se configura. Cambiar el calendario no mueve lo ya registrado. Una devolución cuenta en el día en que se hace.
+- La **bitácora** guarda usuario, hora, IP, operación y resultado de cada cambio y descarga, también de los rechazados, y nunca el contenido enviado. PostgreSQL rechaza modificarla o borrarla; quien administre la base podría quitar esa protección.
 
 ## Inteligencia artificial
 
@@ -87,7 +114,7 @@ Salen entre las 9:00 y las 19:00 de Ecuador, uno por cobro y día configurado, s
 - La cuenta de Nuvei debe firmar los avisos con HMAC-SHA256. La firma antigua (MD5) no se acepta.
 - El IVA se envía por deuda (hoy, 15 % según el SRI). La documentación de Nuvei todavía menciona 0 o 12: hay que comprobar el 15 en su ambiente de pruebas.
 - Si Nuvei agota los reintentos de un aviso (48 h), el pago no aparece solo: Nuvei no permite buscar por nuestra referencia. Se detecta en la liquidación como `UNKNOWN_PAYMENT`.
-- Los reembolsos se hacen en el panel de Nuvei; aquí se registran con el aviso.
+- Los reembolsos usan otro servidor de Nuvei (`ccapi`). Falta comprobar con ellos que acepta las mismas credenciales de LinkToPay. Los parciales se hacen en su panel y llegan como diferencia.
 
 ## Desarrollo
 

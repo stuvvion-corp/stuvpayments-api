@@ -112,13 +112,13 @@ class AiFlowIT {
     @Test fun `simultaneous calls cannot spend more than the balance`() {
         fund()
         reply = """{"posible":false}"""
-        used = 800 to 200
+        used = 500 to 200 // siempre menos de lo que se aparta por pregunta (unos 800)
         val pool = Executors.newFixedThreadPool(10)
         val codes = List(10) { pool.submit<Int> { post("/api/v1/ai/questions", """{"question":"¿quién me debe?"}""").returnResult(Void::class.java).status.value() } }.map { it.get() }
         pool.shutdown()
         assertTrue(codes.all { it == 200 || it == 402 } && 402 in codes && 200 in codes, codes.toString())
         assertTrue(sql("SELECT sum(delta) FROM ai_token_entry WHERE org_id = '$org'") >= 0)
-        assertEquals(5_000L - 1_000 * codes.count { it == 200 }, available())
+        assertEquals(5_000L - 700 * codes.count { it == 200 }, available())
     }
 
     @Test fun `questions become a filter and the database does the sums`() {
