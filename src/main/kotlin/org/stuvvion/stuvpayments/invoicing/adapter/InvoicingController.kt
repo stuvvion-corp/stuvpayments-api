@@ -34,7 +34,7 @@ class InvoicingSettingsRequest(val enabled: Boolean, val emissionPointId: UUID)
 /** [totalCents] puede ser un centavo menos que [amountCents]: ver TaxBreakdown. [needsCreditNote]: el pago se devolvió después de autorizarla. */
 data class InvoiceResponse(
     val obligationId: UUID, val reference: String, val payerName: String, val amountCents: Long, val status: InvoiceStatus, val totalCents: Long?, val accessKey: String?, val authorizationNumber: String?,
-    val authorizedAt: Instant?, val lastError: String?, val hasPdf: Boolean, val needsCreditNote: Boolean, val creditNote: String?, val createdAt: Instant,
+    val authorizedAt: Instant?, val lastError: String?, val hasPdf: Boolean, val refunded: Boolean, val needsCreditNote: Boolean, val creditNote: String?, val createdAt: Instant,
 )
 class CreditNoteRequest(val number: String)
 
@@ -74,7 +74,7 @@ class InvoicingController(private val invoicing: InvoicingService) {
     suspend fun creditNote(auth: Authentication, @PathVariable id: UUID, @RequestBody b: CreditNoteRequest) = invoicing.recordCreditNote(auth.owner(), id, b.number)
 
     private fun Invoice.view() = InvoiceResponse(
-        obligationId, reference, payerName, amountCents, status, totalCents, accessKey, authorizationNumber, authorizedAt, lastError, status == InvoiceStatus.AUTHORIZED, needsCreditNote, creditNote, createdAt,
+        obligationId, reference, payerName, amountCents, status, totalCents, accessKey, authorizationNumber, authorizedAt, lastError, status == InvoiceStatus.AUTHORIZED, refundedAt != null, needsCreditNote, creditNote, createdAt,
     )
 }
 
