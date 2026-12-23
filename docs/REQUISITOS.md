@@ -12,7 +12,7 @@ Actualizado el 23 de diciembre de 2026.
 | Firma del cliente en pantalla | Hecho |
 | Entrar con huella | Pendiente |
 | Backend Spring Boot, Kotlin, WebFlux | Hecho |
-| Inteligencia artificial | Pendiente: falta elegir proveedor y presupuesto |
+| Inteligencia artificial | Hecho: tokens prepagados, preguntas sobre cobros, recordatorios y explicación de diferencias. Falta probarla con el modelo real y definir los precios |
 | Cobro real con Nuvei | Pendiente: nunca se ha ejecutado contra Nuvei, ni en pruebas |
 | Reembolsos desde la app, correos al pagador, facturación | Pendientes |
 
@@ -24,8 +24,4 @@ Actualizado el 23 de diciembre de 2026.
 
 **La huella será la del equipo** (Touch ID y [Windows Hello](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)). Nunca sale del equipo ni llega a STUVVION, y la contraseña sigue disponible. La norma ecuatoriana de datos biométricos exige consentimiento explícito, una alternativa equivalente y una evaluación de impacto ([resumen](https://www.ecija.com/actualidad-insights/nueva-norma-general-para-el-tratamiento-de-datos-biometricos/)).
 
-**La IA propone y una persona aprueba.** No mueve dinero, no anula cobros y no da pagos por confirmados. Orden propuesto:
-
-1. Explicar cada diferencia de la conciliación y sugerir cómo resolverla.
-2. Redactar recordatorios para quien debe, según su historial.
-3. Responder preguntas sobre los cobros ("¿quién me debe más de 30 días?").
+**La IA propone y una persona decide.** Usa Amazon Bedrock con el rol del servidor, como StuvGraph. Cada organización paga sus tokens por adelantado; al confirmarse el pago se activa sola y al agotarse se detiene. No mueve dinero, no anula cobros y no da pagos por confirmados.

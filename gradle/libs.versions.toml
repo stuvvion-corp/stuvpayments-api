@@ -4,6 +4,7 @@ springBoot = "4.1.2"
 dependencyManagement = "1.1.7"
 springdoc = "3.2.0"
 archunit = "1.4.1"
+awsSdk = "2.60.4"
 
 [libraries]
 boot-webflux = { module = "org.springframework.boot:spring-boot-starter-webflux" }
@@ -25,6 +26,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core" }
 coroutines-reactor = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-reactor" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json" }
+aws-bedrock = { module = "software.amazon.awssdk:bedrockruntime", version.ref = "awsSdk" }
 
 springdoc-webflux-ui = { module = "org.springdoc:springdoc-openapi-starter-webflux-ui", version.ref = "springdoc" }
 

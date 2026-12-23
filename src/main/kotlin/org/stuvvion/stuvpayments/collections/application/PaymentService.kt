@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.collections.api.ReceivableListener
 import org.stuvvion.stuvpayments.collections.api.SettlementApi
 import org.stuvvion.stuvpayments.collections.api.SettlementResult
 import org.stuvvion.stuvpayments.collections.domain.IncidentKind
@@ -22,7 +23,7 @@ import org.stuvvion.stuvpayments.shared.domain.Money
 
 class PaymentService(
     private val repo: CollectionRepository, private val accounts: NuveiAccountsApi, private val verifier: NoticeVerifier, private val ledger: LedgerApi,
-    private val tx: TransactionRunner, private val clock: Clock,
+    private val tx: TransactionRunner, private val clock: Clock, private val listener: ReceivableListener,
 ) : SettlementApi {
 
     /** false si el aviso no es auténtico. Repetir un aviso no tiene efecto. Todo se guarda en una transacción o no se guarda nada. */
@@ -65,7 +66,7 @@ class PaymentService(
             Posting(if (excess) LedgerAccount.PAYER_CREDIT else LedgerAccount.PAYER_RECEIVABLE, -payment.amountCents),
         ))
         if (excess) repo.openIncident(org, IncidentKind.EXCESS_PAYMENT, notice.providerTx, o.id, "obligation was already ${o.status.name.lowercase()}: refund this payment", now)
-        else repo.setStatus(o.id, ObligationStatus.PAID, now)
+        else { repo.setStatus(o.id, ObligationStatus.PAID, now); listener.paid(o.id, now) }
     }
 
     private suspend fun reverse(org: UUID, notice: ProviderNotice, now: Instant) {
@@ -77,7 +78,7 @@ class PaymentService(
             Posting(if (seen.excess) LedgerAccount.PAYER_CREDIT else LedgerAccount.REFUNDS, seen.amountCents),
             Posting(LedgerAccount.PROVIDER_RECEIVABLE, -seen.amountCents),
         ))
-        if (!seen.excess) repo.setStatus(seen.obligationId, ObligationStatus.REFUNDED, now)
+        if (!seen.excess) { repo.setStatus(seen.obligationId, ObligationStatus.REFUNDED, now); listener.refunded(seen.obligationId, now) }
     }
 
     private suspend fun review(org: UUID, kind: IncidentKind, notice: ProviderNotice, detail: String, now: Instant) {
