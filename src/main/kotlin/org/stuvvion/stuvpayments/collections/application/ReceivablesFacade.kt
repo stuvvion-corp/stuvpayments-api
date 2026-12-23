@@ -1,5 +1,6 @@
 package org.stuvvion.stuvpayments.collections.application
 
+import java.time.LocalDate
 import java.util.UUID
 import org.stuvvion.stuvpayments.collections.api.ChargeOrder
 import org.stuvvion.stuvpayments.collections.api.IncidentBrief
@@ -20,6 +21,9 @@ class ReceivablesFacade(private val repo: CollectionRepository, private val obli
     override suspend fun incident(organizationId: UUID, incidentId: UUID): IncidentBrief? = repo.incident(organizationId, incidentId)?.let { i ->
         IncidentBrief(i.kind.name, i.detail, i.createdAt, i.resolvedAt != null, i.obligationId?.let { brief(organizationId, it) })
     }
+
+    override suspend fun pendingDueOn(organizationId: UUID, date: LocalDate, after: UUID?, limit: Int): List<ReceivableBrief> =
+        repo.pendingDueOn(organizationId, date, after, limit).map { it.brief() }
 
     override suspend fun search(organizationId: UUID, filter: ReceivableFilter, limit: Int): ReceivableMatches =
         repo.search(organizationId, filter, limit.coerceIn(1, 200)).let { ReceivableMatches(it.count, it.totalCents, it.items.map { o -> o.brief() }) }

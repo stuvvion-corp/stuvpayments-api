@@ -13,8 +13,9 @@ Actualizado el 23 de diciembre de 2026.
 | Entrar con huella | Pendiente |
 | Backend Spring Boot, Kotlin, WebFlux | Hecho |
 | Inteligencia artificial | Hecho: tokens prepagados, preguntas sobre cobros, recordatorios y explicación de diferencias. Falta probarla con el modelo real y definir los precios |
+| Recordatorios automáticos por correo | Hecho. Falta probar con el correo real |
 | Cobro real con Nuvei | Pendiente: nunca se ha ejecutado contra Nuvei, ni en pruebas |
-| Reembolsos desde la app, correos al pagador, facturación | Pendientes |
+| Reembolsos desde la app, facturación | Pendientes |
 
 ## Decisiones
 

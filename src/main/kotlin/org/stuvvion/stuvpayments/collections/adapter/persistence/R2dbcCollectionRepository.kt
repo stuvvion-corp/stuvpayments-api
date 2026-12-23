@@ -68,6 +68,12 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
         CollectionSummary(r.long("pending"), r.long("pending_cents"), r.long("overdue"), r.long("overdue_cents"), r.long("unsettled"), r.long("unsettled_cents"), r.long("incidents"))
     }.awaitOne()
 
+    override suspend fun pendingDueOn(organizationId: UUID, date: LocalDate, after: UUID?, limit: Int): List<Obligation> {
+        val spec = db.sql("SELECT * FROM obligation WHERE org_id = :org AND status = 'PENDING' AND due_date = :date${if (after == null) "" else " AND id > :after"} ORDER BY id LIMIT :limit")
+            .bind("org", organizationId).bind("date", date).bind("limit", limit)
+        return (if (after == null) spec else spec.bind("after", after)).map { r, _ -> r.obligation() }.flow().toList()
+    }
+
     override suspend fun search(organizationId: UUID, filter: ReceivableFilter, limit: Int): FoundObligations {
         val where = mutableListOf("o.org_id = :org")
         val values = mutableMapOf<String, Any>("org" to organizationId)

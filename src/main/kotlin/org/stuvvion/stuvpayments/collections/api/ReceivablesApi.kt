@@ -33,6 +33,8 @@ interface ReceivablesApi {
     suspend fun issue(organizationId: UUID, idempotencyKey: String, order: ChargeOrder): IssuedCharge
     suspend fun brief(organizationId: UUID, obligationId: UUID): ReceivableBrief?
     suspend fun incident(organizationId: UUID, incidentId: UUID): IncidentBrief?
+    /** Pendientes que vencen ese día, por id. [after]: último id recibido. */
+    suspend fun pendingDueOn(organizationId: UUID, date: LocalDate, after: UUID?, limit: Int): List<ReceivableBrief>
     suspend fun search(organizationId: UUID, filter: ReceivableFilter, limit: Int): ReceivableMatches
 }
 

@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.client.reactive.ReactorClientHttpConnector
 import org.springframework.r2dbc.core.DatabaseClient
+import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.transaction.reactive.TransactionalOperator
 import org.springframework.web.reactive.function.client.WebClient
 import org.stuvvion.stuvpayments.access.adapter.AccessScheduleFilter
@@ -33,6 +34,11 @@ import org.stuvvion.stuvpayments.collections.application.PaymentService
 import org.stuvvion.stuvpayments.collections.application.ReceivablesFacade
 import org.stuvvion.stuvpayments.ledger.adapter.R2dbcLedgerRepository
 import org.stuvvion.stuvpayments.ledger.application.LedgerService
+import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
+import org.stuvvion.stuvpayments.reminders.adapter.ReminderScheduler
+import org.stuvvion.stuvpayments.reminders.adapter.ResendMailSender
+import org.stuvvion.stuvpayments.reminders.application.MailSender
+import org.stuvvion.stuvpayments.reminders.application.ReminderService
 import org.stuvvion.stuvpayments.settlements.adapter.R2dbcSettlementRepository
 import org.stuvvion.stuvpayments.settlements.application.SettlementService
 import org.stuvvion.stuvpayments.shared.adapter.R2dbcTransactionRunner
@@ -42,6 +48,7 @@ import org.stuvvion.stuvpayments.signatures.application.SignatureService
 import reactor.netty.http.client.HttpClient
 
 @Configuration
+@EnableScheduling
 class WiringConfig {
     @Bean fun clock(): Clock = Clock.systemUTC()
     @Bean fun transactionRunner(op: TransactionalOperator): TransactionRunner = R2dbcTransactionRunner(op)
@@ -80,4 +87,12 @@ class WiringConfig {
         BedrockTextModel(model, region, endpoint)
 
     @Bean fun assistantService(receivables: ReceivablesFacade, tokens: TokenService, model: TextModel, clock: Clock) = AssistantService(receivables, tokens, model, clock)
+
+    @Bean fun mailSender(builder: WebClient.Builder, @Value("\${stuvpayments.mail.resend-api-key}") key: String, @Value("\${stuvpayments.mail.from}") from: String, @Value("\${stuvpayments.mail.resend-url}") url: String) =
+        ResendMailSender(builder.clone().build(), url, key, from)
+
+    @Bean fun reminderService(db: DatabaseClient, receivables: ReceivablesFacade, accounts: NuveiAccountService, mail: MailSender, tx: TransactionRunner, clock: Clock) =
+        ReminderService(R2dbcReminderRepository(db), receivables, accounts, mail, tx, clock)
+
+    @Bean fun reminderScheduler(reminders: ReminderService) = ReminderScheduler(reminders)
 }

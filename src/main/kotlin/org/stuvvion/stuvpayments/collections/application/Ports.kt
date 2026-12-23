@@ -1,6 +1,7 @@
 package org.stuvvion.stuvpayments.collections.application
 
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 import org.stuvvion.stuvpayments.accounts.api.NuveiCredentials
 import org.stuvvion.stuvpayments.collections.api.ReceivableFilter
@@ -30,6 +31,7 @@ interface CollectionRepository {
 
     suspend fun summary(organizationId: UUID): CollectionSummary
 
+    suspend fun pendingDueOn(organizationId: UUID, date: LocalDate, after: UUID?, limit: Int): List<Obligation>
     /** Total y primeras [limit] filas que cumplen [filter]. */
     suspend fun search(organizationId: UUID, filter: ReceivableFilter, limit: Int): FoundObligations
 
