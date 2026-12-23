@@ -38,14 +38,14 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     private val random = SecureRandom()
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
-    /** Repetir la misma petición con la misma clave devuelve la obligación ya creada. [checkBuyer] false: venta automática de otro módulo, donde nadie puede completar los datos. */
-    suspend fun create(organizationId: UUID, idempotencyKey: String, input: NewObligation, checkBuyer: Boolean = true): Obligation {
+    /** Repetir la misma petición con la misma clave devuelve la obligación ya creada. */
+    suspend fun create(organizationId: UUID, idempotencyKey: String, input: NewObligation): Obligation {
         val key = idempotencyKey.trim()
         if (key.length !in 8..100) throw InvalidInputException("Idempotency-Key must have 8-100 characters")
         val clean = validated(input)
         val hash = hash(clean)
         existing(organizationId, key, hash)?.let { return it }
-        if (checkBuyer && clean.buyer == null && repo.requiresBuyer(organizationId)) throw InvalidInputException("buyer is required by this organization")
+        if (clean.buyer == null && repo.requiresBuyer(organizationId)) throw InvalidInputException("buyer is required by this organization")
         val now = now()
         val token = ByteArray(24).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
         val created = Obligation(

@@ -1,6 +1,5 @@
 package org.stuvvion.stuvpayments.config
 
-import java.math.BigDecimal
 import java.time.Clock
 import java.util.UUID
 import org.springframework.beans.factory.annotation.Value
@@ -23,9 +22,10 @@ import org.stuvvion.stuvpayments.ai.adapter.BedrockTextModel
 import org.stuvvion.stuvpayments.ai.adapter.R2dbcTokenRepository
 import org.stuvvion.stuvpayments.ai.application.AssistantService
 import org.stuvvion.stuvpayments.ai.application.TextModel
+import org.stuvvion.stuvpayments.ai.adapter.ManagementAiPlan
+import org.stuvvion.stuvpayments.ai.adapter.UsageScheduler
 import org.stuvvion.stuvpayments.ai.application.TokenService
-import org.stuvvion.stuvpayments.ai.application.TokenShop
-import org.stuvvion.stuvpayments.ai.domain.TokenPackage
+import org.stuvvion.stuvpayments.shared.adapter.ManagementTokens
 import org.stuvvion.stuvpayments.audit.adapter.AlertScheduler
 import org.stuvvion.stuvpayments.audit.adapter.AuditFilter
 import org.stuvvion.stuvpayments.audit.adapter.R2dbcAlertRepository
@@ -54,7 +54,6 @@ import org.stuvvion.stuvpayments.collections.application.ReceivablesFacade
 import org.stuvvion.stuvpayments.collections.application.RefundGateway
 import org.stuvvion.stuvpayments.collections.application.ReportService
 import org.stuvvion.stuvpayments.invoicing.adapter.InvoiceScheduler
-import org.stuvvion.stuvpayments.invoicing.adapter.ManagementTokens
 import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcCreditNoteRepository
 import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcInvoiceRepository
 import org.stuvvion.stuvpayments.invoicing.adapter.StuvvionInvoiceIssuer
@@ -129,10 +128,17 @@ class WiringConfig {
     @Bean fun receivablesFacade(db: DatabaseClient, obligations: ObligationService, links: PaymentLinkService, accounts: NuveiAccountService) =
         ReceivablesFacade(R2dbcCollectionRepository(db), obligations, links, accounts)
 
-    @Bean fun tokenService(
-        db: DatabaseClient, tx: TransactionRunner, clock: Clock,
-        @Value("\${stuvpayments.ai.seller-org-id}") seller: String, @Value("\${stuvpayments.ai.packages}") packages: String, @Value("\${stuvpayments.ai.vat-percent}") vat: BigDecimal,
-    ) = TokenService(R2dbcTokenRepository(db), TokenShop(seller.trim().ifEmpty { null }?.let(UUID::fromString), TokenPackage.parse(packages), vat), tx, clock)
+    /** La cuenta de servicio de la app en Management: facturas en nombre de cada organización, plan y consumo de IA. */
+    @Bean fun managementTokens(
+        builder: WebClient.Builder, clock: Clock, @Value("\${stuvpayments.management.url}") management: String,
+        @Value("\${stuvpayments.management.client-id}") clientId: String, @Value("\${stuvpayments.management.client-secret}") secret: String,
+    ) = ManagementTokens(builder.clone().build(), management.trimEnd('/'), clientId, secret, clock)
+
+    @Bean fun aiPlan(builder: WebClient.Builder, clock: Clock, tokens: ManagementTokens, @Value("\${stuvpayments.management.url}") management: String) =
+        ManagementAiPlan(builder.clone().build(), management.trimEnd('/'), tokens, clock)
+
+    @Bean fun tokenService(db: DatabaseClient, plan: ManagementAiPlan, tx: TransactionRunner, clock: Clock) = TokenService(R2dbcTokenRepository(db), plan, plan, tx, clock)
+    @Bean fun usageScheduler(tokens: TokenService) = UsageScheduler(tokens)
 
     @Bean fun textModel(@Value("\${stuvpayments.ai.model}") model: String, @Value("\${stuvpayments.ai.region}") region: String, @Value("\${stuvpayments.ai.endpoint}") endpoint: String) =
         BedrockTextModel(model, region, endpoint)
@@ -149,11 +155,10 @@ class WiringConfig {
 
     /** Sin reintentos automáticos de red: los decide la cola. */
     @Bean fun invoiceIssuer(
-        builder: WebClient.Builder, clock: Clock, @Value("\${stuvpayments.invoicing.url}") url: String, @Value("\${stuvpayments.management.url}") management: String,
-        @Value("\${stuvpayments.management.client-id}") clientId: String, @Value("\${stuvpayments.management.client-secret}") secret: String,
+        builder: WebClient.Builder, tokens: ManagementTokens, @Value("\${stuvpayments.invoicing.url}") url: String,
     ): InvoiceIssuer {
         val web = builder.clone().codecs { it.defaultCodecs().maxInMemorySize(5 * 1024 * 1024) }.clientConnector(ReactorClientHttpConnector(HttpClient.create().disableRetry(true))).build()
-        return StuvvionInvoiceIssuer(web, url.trimEnd('/'), ManagementTokens(web, management.trimEnd('/'), clientId, secret, clock))
+        return StuvvionInvoiceIssuer(web, url.trimEnd('/'), tokens)
     }
 
     @Bean fun invoiceQueue(db: DatabaseClient, issuer: InvoiceIssuer) = InvoiceQueue(R2dbcInvoiceRepository(db), issuer)

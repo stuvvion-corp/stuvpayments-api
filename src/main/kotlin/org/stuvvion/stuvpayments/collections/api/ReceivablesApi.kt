@@ -5,8 +5,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
-class IssuedCharge(val obligationId: UUID, val paymentUrl: String)
-class ChargeOrder(val reference: String, val payerName: String, val payerEmail: String, val concept: String, val amountCents: Long, val vatPercent: BigDecimal)
 
 /** [status]: PENDING, PAID, CANCELLED o REFUNDED. */
 data class ReceivableBrief(
@@ -32,8 +30,6 @@ class PublicCharge(val organizationId: UUID, val obligationId: UUID, val merchan
 
 /** Lo que otros módulos pueden pedir a los cobros. */
 interface ReceivablesApi {
-    /** Crea un cobro. Repetir la misma clave con los mismos datos devuelve el ya creado. */
-    suspend fun issue(organizationId: UUID, idempotencyKey: String, order: ChargeOrder): IssuedCharge
     /** Cambia los datos para la factura. @throws org.stuvvion.stuvpayments.shared.domain.InvalidInputException */
     suspend fun setBuyer(organizationId: UUID, obligationId: UUID, buyer: Buyer)
     suspend fun brief(organizationId: UUID, obligationId: UUID): ReceivableBrief?

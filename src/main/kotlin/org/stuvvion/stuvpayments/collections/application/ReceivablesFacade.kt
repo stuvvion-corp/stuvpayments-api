@@ -4,9 +4,7 @@ import java.time.LocalDate
 import java.util.UUID
 import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
 import org.stuvvion.stuvpayments.collections.api.Buyer
-import org.stuvvion.stuvpayments.collections.api.ChargeOrder
 import org.stuvvion.stuvpayments.collections.api.IncidentBrief
-import org.stuvvion.stuvpayments.collections.api.IssuedCharge
 import org.stuvvion.stuvpayments.collections.api.PublicCharge
 import org.stuvvion.stuvpayments.collections.api.ReceivableBrief
 import org.stuvvion.stuvpayments.collections.api.ReceivableFilter
@@ -15,10 +13,6 @@ import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
 import org.stuvvion.stuvpayments.collections.domain.Obligation
 
 class ReceivablesFacade(private val repo: CollectionRepository, private val obligations: ObligationService, private val links: PaymentLinkService, private val accounts: NuveiAccountsApi) : ReceivablesApi {
-    override suspend fun issue(organizationId: UUID, idempotencyKey: String, order: ChargeOrder): IssuedCharge = obligations.create(
-        organizationId, idempotencyKey, NewObligation(order.reference, order.payerName, order.payerEmail, order.concept, order.amountCents, order.vatPercent, null), checkBuyer = false,
-    ).let { IssuedCharge(it.id, links.pageUrl(it)) }
-
     override suspend fun setBuyer(organizationId: UUID, obligationId: UUID, buyer: Buyer) = obligations.setBuyer(organizationId, obligationId, buyer)
 
     override suspend fun brief(organizationId: UUID, obligationId: UUID): ReceivableBrief? = repo.obligation(organizationId, obligationId)?.brief()
