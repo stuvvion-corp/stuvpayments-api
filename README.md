@@ -108,6 +108,8 @@ Con `INVOICING_URL` y la cuenta de servicio de Management configuradas, cada org
 - **Devoluciones.** Si aún no se envió, se cancela. Si ya se autorizó, se emite sola la nota de crédito por el total, con la misma protección contra duplicados y aunque la facturación se haya apagado después. Si el SRI la rechaza, el propietario puede volver a emitirla o anotar cómo se resolvió.
 - **Consumidor final.** Desde el 1 de enero de 2026 esas facturas [no se anulan ni admiten nota de crédito](https://nmslaw.com.ec/blog/2026/01/04/anulacion-comprobantes-electronicos-2026-ecuador/): si se devuelve el pago, quedan marcadas (`NOT_ALLOWED`) para que lo resuelva el contador. **Debe confirmarlo un contador.**
 
+Las facturas a consumidor final no admiten nota de crédito. Para evitarlas, el propietario puede exigir la identificación del cliente en cada cobro nuevo (`PUT /api/v1/charge-settings`); viene apagado y también se aplica a las claves de API. No cambia los cobros ya creados.
+
 ## Reclamos
 
 Desde la página de pago (`/p/{token}/reclamo`) quien paga presenta un reclamo sin cuenta, recibe un número y ve ahí la respuesta; quien tenga el enlace ve las respuestas, pero no el nombre ni el contacto. La organización también registra los que llegan por otra vía (`POST /api/v1/obligations/{id}/claims`), los responde (`POST /api/v1/claims/{id}/answer`), los mide (`GET /api/v1/claims/summary`) y los descarga (`GET /api/v1/reports/claims.csv`). Si la persona dejó un correo, la respuesta también se le envía.

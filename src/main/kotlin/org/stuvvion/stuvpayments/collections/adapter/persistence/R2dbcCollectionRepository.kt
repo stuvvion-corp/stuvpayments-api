@@ -210,6 +210,13 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
         db.sql("SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(:key, 0))").bind("key", "$organizationId:$providerTx").map { _, _ -> true }.awaitOneOrNull()
     }
 
+    override suspend fun requiresBuyer(organizationId: UUID): Boolean =
+        db.sql("SELECT require_buyer FROM charge_settings WHERE org_id = :org").bind("org", organizationId).map { r, _ -> r.bool("require_buyer") }.awaitOneOrNull() ?: false
+
+    override suspend fun saveRequiresBuyer(organizationId: UUID, required: Boolean) {
+        db.sql("INSERT INTO charge_settings (org_id, require_buyer) VALUES (:org, :required) ON CONFLICT (org_id) DO UPDATE SET require_buyer = excluded.require_buyer").bind("org", organizationId).bind("required", required).fetch().awaitRowsUpdated()
+    }
+
     override suspend fun calendar(organizationId: UUID): CollectionCalendar? =
         db.sql("SELECT * FROM collection_calendar WHERE org_id = :org").bind("org", organizationId).map { r, _ ->
             CollectionCalendar(r.get("cutoff", LocalTime::class.java), r.bool("skip_weekends"), r.text("holidays").split(',').filter { it.isNotEmpty() }.map(LocalDate::parse).toSet())

@@ -37,13 +37,14 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     private val random = SecureRandom()
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
-    /** Repetir la misma petición con la misma clave devuelve la obligación ya creada. */
-    suspend fun create(organizationId: UUID, idempotencyKey: String, input: NewObligation): Obligation {
+    /** Repetir la misma petición con la misma clave devuelve la obligación ya creada. [checkBuyer] false: venta automática de otro módulo, donde nadie puede completar los datos. */
+    suspend fun create(organizationId: UUID, idempotencyKey: String, input: NewObligation, checkBuyer: Boolean = true): Obligation {
         val key = idempotencyKey.trim()
         if (key.length !in 8..100) throw InvalidInputException("Idempotency-Key must have 8-100 characters")
         val clean = validated(input)
         val hash = hash(clean)
         existing(organizationId, key, hash)?.let { return it }
+        if (checkBuyer && clean.buyer == null && repo.requiresBuyer(organizationId)) throw InvalidInputException("buyer is required by this organization")
         val now = now()
         val token = ByteArray(24).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
         val created = Obligation(
@@ -59,6 +60,10 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
         // Dos peticiones simultáneas con la misma clave: gana una y la otra devuelve el mismo resultado.
         return if (inserted) created else existing(organizationId, key, hash) ?: throw ConflictException("reference already exists")
     }
+
+    suspend fun requiresBuyer(organizationId: UUID): Boolean = repo.requiresBuyer(organizationId)
+    /** Vale para los cobros que se creen desde ahora. */
+    suspend fun saveRequiresBuyer(organizationId: UUID, required: Boolean) = repo.saveRequiresBuyer(organizationId, required)
 
     suspend fun detail(organizationId: UUID, id: UUID): ObligationDetail {
         val o = repo.obligation(organizationId, id) ?: throw NotFoundException("obligation")
