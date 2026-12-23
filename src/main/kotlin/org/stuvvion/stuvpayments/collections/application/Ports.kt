@@ -69,6 +69,9 @@ interface CollectionRepository {
 
     suspend fun requiresBuyer(organizationId: UUID): Boolean
     suspend fun saveRequiresBuyer(organizationId: UUID, required: Boolean)
+    /** Aviso de privacidad, o vacío. */
+    suspend fun privacyUrl(organizationId: UUID): String
+    suspend fun savePrivacyUrl(organizationId: UUID, url: String)
     suspend fun calendar(organizationId: UUID): CollectionCalendar?
     suspend fun saveCalendar(organizationId: UUID, calendar: CollectionCalendar, by: String, at: Instant)
     suspend fun dailyCloses(organizationId: UUID, from: LocalDate, to: LocalDate): List<DailyClose>

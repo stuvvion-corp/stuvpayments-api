@@ -27,8 +27,8 @@ data class ReceivableFilter(
 /** [count] y [totalCents] son de todo lo que cumple el filtro, no solo de [items]. */
 class ReceivableMatches(val count: Long, val totalCents: Long, val items: List<ReceivableBrief>)
 
-/** Lo que puede ver quien tiene el enlace de un cobro. */
-class PublicCharge(val organizationId: UUID, val obligationId: UUID, val merchant: String, val concept: String, val reference: String)
+/** Lo que puede ver quien tiene el enlace de un cobro. [privacyUrl]: aviso de privacidad de la organización, o vacío. */
+class PublicCharge(val organizationId: UUID, val obligationId: UUID, val merchant: String, val concept: String, val reference: String, val privacyUrl: String)
 
 /** Lo que otros módulos pueden pedir a los cobros. */
 interface ReceivablesApi {

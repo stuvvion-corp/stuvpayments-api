@@ -217,6 +217,13 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
         db.sql("INSERT INTO charge_settings (org_id, require_buyer) VALUES (:org, :required) ON CONFLICT (org_id) DO UPDATE SET require_buyer = excluded.require_buyer").bind("org", organizationId).bind("required", required).fetch().awaitRowsUpdated()
     }
 
+    override suspend fun privacyUrl(organizationId: UUID): String =
+        db.sql("SELECT privacy_url FROM charge_settings WHERE org_id = :org").bind("org", organizationId).map { r, _ -> r.text("privacy_url") }.awaitOneOrNull().orEmpty()
+
+    override suspend fun savePrivacyUrl(organizationId: UUID, url: String) {
+        db.sql("INSERT INTO charge_settings (org_id, require_buyer, privacy_url) VALUES (:org, false, :url) ON CONFLICT (org_id) DO UPDATE SET privacy_url = excluded.privacy_url").bind("org", organizationId).bind("url", url).fetch().awaitRowsUpdated()
+    }
+
     override suspend fun calendar(organizationId: UUID): CollectionCalendar? =
         db.sql("SELECT * FROM collection_calendar WHERE org_id = :org").bind("org", organizationId).map { r, _ ->
             CollectionCalendar(r.get("cutoff", LocalTime::class.java), r.bool("skip_weekends"), r.text("holidays").split(',').filter { it.isNotEmpty() }.map(LocalDate::parse).toSet())

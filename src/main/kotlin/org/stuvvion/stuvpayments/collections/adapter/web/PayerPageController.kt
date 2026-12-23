@@ -57,7 +57,7 @@ class PayerPageController(private val links: PaymentLinkService) {
         val due = o.dueDate?.let { "<dt>Vence</dt><dd>${it.format(DATE)}</dd>" }.orEmpty()
         return PublicPage.layout("Pago a ${v.merchant}", """<p class="merchant">${v.merchant.esc()}</p><h1>US$ ${Money.decimal(o.amountCents).toPlainString()}</h1>
             <dl><dt>Concepto</dt><dd>${o.concept.esc()}</dd><dt>Referencia</dt><dd>${o.reference.esc()}</dd>$due</dl>
-            ${warning?.let { """<p class="warning" role="alert">${it.esc()}</p>""" }.orEmpty()}$state<p class="note"><a href="/p/${token.esc()}/reclamo">¿Algún problema? Presenta un reclamo</a></p>""")
+            ${warning?.let { """<p class="warning" role="alert">${it.esc()}</p>""" }.orEmpty()}$state<p class="note"><a href="/p/${token.esc()}/reclamo">¿Algún problema? Presenta un reclamo</a></p>${PublicPage.privacy(v.privacyUrl)}""")
     }
 
     /** Datos para que quien pagó guarde o imprima su comprobante desde el navegador. */

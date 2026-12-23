@@ -121,6 +121,8 @@ Guarda lo que pide el [artículo 5 del Reglamento a la Ley de Defensa del Consum
 
 ## Datos personales
 
+El propietario indica la dirección de su aviso de privacidad (`PUT /api/v1/privacy-notice`), y la página de pago y la de reclamos la enlazan. El texto es responsabilidad de cada organización.
+
 El propietario busca a una persona por correo o identificación (de la factura o de una firma) y ve qué pasará antes de confirmarlo. No se puede deshacer.
 
 - **Cobros anulados y sin pagos:** se eliminan nombre, correo, identificación, referencia, concepto y firma. Quedan el importe, las fechas y la huella de la firma.
@@ -158,7 +160,7 @@ Salen entre las 9:00 y las 19:00 de Ecuador, uno por cobro y día configurado, s
 
 ## Confirmación de pago
 
-Nuvei exige avisar por correo al cliente de cada pago, con el detalle, la transacción y la autorización. `receipts` anota ese correo en la misma transacción que el pago y lo envía después, con cinco reintentos; también avisa de las devoluciones y de los pagos en caja. Sin correo configurado (`RESEND_API_KEY`) no se envía ninguno, así que **hace falta para pasar a producción con Nuvei**.
+Nuvei exige avisar por correo al cliente de cada pago, con el detalle, la transacción y la autorización. `receipts` anota ese correo en la misma transacción que el pago y lo envía después, con cinco reintentos. Los que no salen aparecen en `GET /api/v1/receipts/failed` y se pueden reenviar (`POST /api/v1/receipts/{id}/retry`). También avisa de las devoluciones y de los pagos en caja. Sin correo configurado (`RESEND_API_KEY`) no se envía ninguno, así que **hace falta para pasar a producción con Nuvei**.
 
 ## Garantías, y qué las sostiene
 

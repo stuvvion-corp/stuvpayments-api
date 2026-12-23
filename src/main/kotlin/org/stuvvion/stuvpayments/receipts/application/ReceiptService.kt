@@ -15,6 +15,7 @@ import org.stuvvion.stuvpayments.collections.api.ReceivableListener
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
 import org.stuvvion.stuvpayments.shared.application.Mail
 import org.stuvvion.stuvpayments.shared.application.MailSender
+import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.EcuadorTime
 import org.stuvvion.stuvpayments.shared.domain.Money
 import org.stuvvion.stuvpayments.shared.domain.ProviderException
@@ -33,6 +34,9 @@ interface ReceiptRepository {
     suspend fun sent(id: UUID, at: Instant)
     /** [next] null: se abandona. */
     suspend fun failed(id: UUID, next: Instant?)
+    suspend fun abandoned(organizationId: UUID, limit: Int): List<Receipt>
+    /** false si no existe o no está abandonado. */
+    suspend fun retry(organizationId: UUID, id: UUID, at: Instant): Boolean
 }
 
 /** Anota la confirmación de cada pago y devolución. Sin correo configurado no se anota: no deben salir confirmaciones viejas al configurarlo. */
@@ -53,6 +57,16 @@ class ReceiptService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
+
+    /** Los abandonados, con su cobro. Omite los de quien pidió eliminar sus datos: ya no hay a quién escribir. */
+    suspend fun failed(organizationId: UUID): List<Pair<Receipt, ReceivableBrief>> =
+        repo.abandoned(organizationId, MAX_LISTED).mapNotNull { r -> receivables.brief(organizationId, r.obligationId)?.takeIf { it.payerEmail.isNotEmpty() }?.let { r to it } }
+
+    /** Vuelve a la cola con todos sus intentos. */
+    suspend fun retry(organizationId: UUID, id: UUID) {
+        if (!mail.configured) throw ConflictException("email is not configured")
+        if (!repo.retry(organizationId, id, now())) throw ConflictException("this receipt cannot be sent again")
+    }
 
     suspend fun processDue() {
         if (!mail.configured) return
@@ -96,5 +110,6 @@ class ReceiptService(
         val WAITS: List<Duration> = listOf(1L, 5L, 30L, 120L, 720L).map(Duration::ofMinutes)
         val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
         const val MAX_PER_RUN = 200
+        const val MAX_LISTED = 100
     }
 }
