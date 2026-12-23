@@ -1,0 +1,150 @@
+package org.stuvvion.stuvcollect.collections.adapter.persistence
+
+import io.r2dbc.spi.Readable
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+import kotlinx.coroutines.flow.toList
+import org.springframework.r2dbc.core.DatabaseClient
+import org.springframework.r2dbc.core.awaitOneOrNull
+import org.springframework.r2dbc.core.awaitRowsUpdated
+import org.springframework.r2dbc.core.flow
+import org.stuvvion.stuvcollect.collections.application.CollectionRepository
+import org.stuvvion.stuvcollect.collections.application.StoredObligation
+import org.stuvvion.stuvcollect.collections.domain.*
+import org.stuvvion.stuvcollect.shared.adapter.*
+
+class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepository {
+
+    override suspend fun insertObligation(o: Obligation, idempotencyKey: String, requestHash: String): Boolean = db.sql(
+        """INSERT INTO obligation (id, org_id, reference, public_token, idempotency_key, request_hash, payer_name, payer_email, concept, amount_cents, vat_percent, due_date, status, created_at, updated_at)
+           VALUES (:id, :org, :ref, :token, :key, :hash, :name, :email, :concept, :amount, :vat, :due, :status, :at, :at) ON CONFLICT DO NOTHING""",
+    ).bind("id", o.id).bind("org", o.organizationId).bind("ref", o.reference).bind("token", o.publicToken).bind("key", idempotencyKey).bind("hash", requestHash)
+        .bind("name", o.payerName).bind("email", o.payerEmail).bind("concept", o.concept).bind("amount", o.amountCents).bind("vat", o.vatPercent)
+        .bindOrNull("due", o.dueDate).bind("status", o.status.name).bind("at", o.createdAt.utc()).fetch().awaitRowsUpdated() == 1L
+
+    override suspend fun byIdempotencyKey(organizationId: UUID, key: String): StoredObligation? =
+        db.sql("SELECT * FROM obligation WHERE org_id = :org AND idempotency_key = :key").bind("org", organizationId).bind("key", key)
+            .map { r, _ -> StoredObligation(r.obligation(), r.text("request_hash")) }.awaitOneOrNull()
+
+    override suspend fun obligation(organizationId: UUID, id: UUID): Obligation? =
+        db.sql("SELECT * FROM obligation WHERE org_id = :org AND id = :id").bind("org", organizationId).bind("id", id).map { r, _ -> r.obligation() }.awaitOneOrNull()
+
+    override suspend fun obligationByToken(token: String): Obligation? =
+        db.sql("SELECT * FROM obligation WHERE public_token = :token").bind("token", token).map { r, _ -> r.obligation() }.awaitOneOrNull()
+
+    override suspend fun lockObligation(id: UUID): Obligation? =
+        db.sql("SELECT * FROM obligation WHERE id = :id FOR UPDATE").bind("id", id).map { r, _ -> r.obligation() }.awaitOneOrNull()
+
+    override suspend fun setStatus(id: UUID, status: ObligationStatus, at: Instant) {
+        db.sql("UPDATE obligation SET status = :status, updated_at = :at WHERE id = :id").bind("status", status.name).bind("at", at.utc()).bind("id", id).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun obligations(organizationId: UUID, status: ObligationStatus?, before: Obligation?, limit: Int): List<Obligation> {
+        val where = buildString {
+            append("org_id = :org")
+            if (status != null) append(" AND status = :status")
+            if (before != null) append(" AND (created_at, id) < (:at, :id)")
+        }
+        var spec = db.sql("SELECT * FROM obligation WHERE $where ORDER BY created_at DESC, id DESC LIMIT :limit").bind("org", organizationId).bind("limit", limit)
+        if (status != null) spec = spec.bind("status", status.name)
+        if (before != null) spec = spec.bind("at", before.createdAt.utc()).bind("id", before.id)
+        return spec.map { r, _ -> r.obligation() }.flow().toList()
+    }
+
+    override suspend fun openLink(obligationId: UUID): PaymentLink? =
+        db.sql("SELECT * FROM payment_link WHERE obligation_id = :id AND status = 'OPEN'").bind("id", obligationId).map { r, _ -> r.link() }.awaitOneOrNull()
+
+    override suspend fun link(organizationId: UUID, id: UUID): PaymentLink? =
+        db.sql("SELECT * FROM payment_link WHERE org_id = :org AND id = :id").bind("org", organizationId).bind("id", id).map { r, _ -> r.link() }.awaitOneOrNull()
+
+    override suspend fun insertLink(link: PaymentLink) {
+        db.sql("INSERT INTO payment_link (id, org_id, obligation_id, url, status, created_at, expires_at) VALUES (:id, :org, :obligation, NULL, 'OPEN', :at, :expires)")
+            .bind("id", link.id).bind("org", link.organizationId).bind("obligation", link.obligationId).bind("at", link.createdAt.utc()).bind("expires", link.expiresAt.utc())
+            .fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun setLinkUrl(id: UUID, url: String) {
+        db.sql("UPDATE payment_link SET url = :url WHERE id = :id").bind("url", url).bind("id", id).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun closeLink(id: UUID) {
+        db.sql("UPDATE payment_link SET status = 'CLOSED' WHERE id = :id").bind("id", id).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun insertNotice(organizationId: UUID, notice: ProviderNotice, at: Instant) {
+        db.sql("INSERT INTO provider_notice (id, org_id, provider_tx, status, status_detail, dev_reference, amount_cents, received_at) VALUES (:id, :org, :tx, :status, :detail, :ref, :amount, :at)")
+            .bind("id", UUID.randomUUID()).bind("org", organizationId).bind("tx", notice.providerTx).bind("status", notice.status).bindOrNull("detail", notice.statusDetail)
+            .bindOrNull("ref", notice.devReference).bindOrNull("amount", notice.amountCents).bind("at", at.utc()).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun wasReversed(organizationId: UUID, providerTx: String): Boolean =
+        db.sql("SELECT status, status_detail FROM provider_notice WHERE org_id = :org AND provider_tx = :tx").bind("org", organizationId).bind("tx", providerTx)
+            .map { r, _ -> ProviderNotice(providerTx, r.get("status", Int::class.javaObjectType)!!, r.get("status_detail", Int::class.javaObjectType), null, null, null) }
+            .flow().toList().any { it.meaning == ProviderNotice.Meaning.REVERSED }
+
+    override suspend fun paymentByTx(organizationId: UUID, providerTx: String): Payment? =
+        db.sql("SELECT * FROM payment WHERE org_id = :org AND provider_tx = :tx").bind("org", organizationId).bind("tx", providerTx).map { r, _ -> r.payment() }.awaitOneOrNull()
+
+    override suspend fun lockPaymentByTx(organizationId: UUID, providerTx: String): Payment? =
+        db.sql("SELECT * FROM payment WHERE org_id = :org AND provider_tx = :tx FOR UPDATE").bind("org", organizationId).bind("tx", providerTx).map { r, _ -> r.payment() }.awaitOneOrNull()
+
+    override suspend fun unsettled(organizationId: UUID, limit: Int): List<Payment> =
+        db.sql("SELECT * FROM payment WHERE org_id = :org AND settled_at IS NULL AND status = 'APPROVED' ORDER BY approved_at LIMIT :limit").bind("org", organizationId).bind("limit", limit)
+            .map { r, _ -> r.payment() }.flow().toList()
+
+    override suspend fun payments(obligationId: UUID): List<Payment> =
+        db.sql("SELECT * FROM payment WHERE obligation_id = :id ORDER BY approved_at").bind("id", obligationId).map { r, _ -> r.payment() }.flow().toList()
+
+    override suspend fun insertPayment(p: Payment) {
+        db.sql(
+            """INSERT INTO payment (id, org_id, obligation_id, link_id, provider_tx, authorization_code, amount_cents, excess, status, approved_at)
+               VALUES (:id, :org, :obligation, :link, :tx, :code, :amount, :excess, :status, :at)""",
+        ).bind("id", p.id).bind("org", p.organizationId).bind("obligation", p.obligationId).bind("link", p.linkId).bind("tx", p.providerTx).bindOrNull("code", p.authorizationCode)
+            .bind("amount", p.amountCents).bind("excess", p.excess).bind("status", p.status.name).bind("at", p.approvedAt.utc()).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun reversePayment(id: UUID, at: Instant) {
+        db.sql("UPDATE payment SET status = 'REVERSED', reversed_at = :at WHERE id = :id").bind("at", at.utc()).bind("id", id).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun settlePayment(id: UUID, netCents: Long, at: Instant) {
+        db.sql("UPDATE payment SET settled_at = :at, net_cents = :net WHERE id = :id").bind("at", at.utc()).bind("net", netCents).bind("id", id).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun openIncident(organizationId: UUID, kind: IncidentKind, providerTx: String, obligationId: UUID?, detail: String, at: Instant) {
+        db.sql(
+            """INSERT INTO incident (id, org_id, kind, provider_tx, obligation_id, detail, created_at) VALUES (:id, :org, :kind, :tx, :obligation, :detail, :at)
+               ON CONFLICT (org_id, kind, provider_tx) DO NOTHING""",
+        ).bind("id", UUID.randomUUID()).bind("org", organizationId).bind("kind", kind.name).bind("tx", providerTx).bindOrNull("obligation", obligationId)
+            .bind("detail", detail).bind("at", at.utc()).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun incidents(organizationId: UUID, resolved: Boolean, limit: Int): List<Incident> =
+        db.sql("SELECT * FROM incident WHERE org_id = :org AND (resolved_at IS NOT NULL) = :resolved ORDER BY created_at DESC LIMIT :limit")
+            .bind("org", organizationId).bind("resolved", resolved).bind("limit", limit).map { r, _ ->
+                Incident(r.uuid("id"), r.uuid("org_id"), IncidentKind.valueOf(r.text("kind")), r.text("provider_tx"), r.get("obligation_id", UUID::class.java), r.text("detail"),
+                    r.instant("created_at"), r.instantOrNull("resolved_at"), r.textOrNull("resolved_by"), r.textOrNull("resolution"))
+            }.flow().toList()
+
+    override suspend fun resolveIncident(organizationId: UUID, id: UUID, by: String, resolution: String, at: Instant): Boolean =
+        db.sql("UPDATE incident SET resolved_at = :at, resolved_by = :by, resolution = :text WHERE org_id = :org AND id = :id AND resolved_at IS NULL")
+            .bind("at", at.utc()).bind("by", by).bind("text", resolution).bind("org", organizationId).bind("id", id).fetch().awaitRowsUpdated() == 1L
+
+    override suspend fun lockTransaction(organizationId: UUID, providerTx: String) {
+        db.sql("SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(:key, 0))").bind("key", "$organizationId:$providerTx").map { _, _ -> true }.awaitOneOrNull()
+    }
+
+    private fun Readable.obligation() = Obligation(
+        uuid("id"), uuid("org_id"), text("reference"), text("public_token"), text("payer_name"), text("payer_email"), text("concept"), long("amount_cents"),
+        get("vat_percent", BigDecimal::class.java)!!, get("due_date", LocalDate::class.java), ObligationStatus.valueOf(text("status")), instant("created_at"), instant("updated_at"),
+    )
+
+    private fun Readable.link() = PaymentLink(uuid("id"), uuid("org_id"), uuid("obligation_id"), textOrNull("url"), text("status") == "OPEN", instant("created_at"), instant("expires_at"))
+
+    private fun Readable.payment() = Payment(
+        uuid("id"), uuid("org_id"), uuid("obligation_id"), uuid("link_id"), text("provider_tx"), textOrNull("authorization_code"), long("amount_cents"), bool("excess"),
+        PaymentStatus.valueOf(text("status")), instant("approved_at"), instantOrNull("reversed_at"), instantOrNull("settled_at"), longOrNull("net_cents"),
+    )
+}
