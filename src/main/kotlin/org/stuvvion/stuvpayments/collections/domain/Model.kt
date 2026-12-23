@@ -25,6 +25,9 @@ data class Payment(
     val excess: Boolean, val status: PaymentStatus, val approvedAt: Instant, val reversedAt: Instant?, val settledAt: Instant?, val netCents: Long?,
 )
 
+/** Totales para la pantalla de inicio, calculados en la base: la app no descarga las filas para sumarlas. */
+data class CollectionSummary(val pendingCount: Long, val pendingCents: Long, val overdueCount: Long, val overdueCents: Long, val unsettledCount: Long, val unsettledCents: Long, val openIncidents: Long)
+
 enum class IncidentKind {
     /** Nuvei aprobó un monto distinto al pedido. */ AMOUNT_MISMATCH,
     /** Pago sobre una obligación ya pagada, anulada o reembolsada. */ EXCESS_PAYMENT,

@@ -97,13 +97,15 @@ class CollectFlowIT {
         assertEquals(11_500L, balances()["PAYER_RECEIVABLE"])
     }
 
-    @Test fun `another organization cannot see or cancel a debt and a member cannot write`() {
+    @Test fun `another organization cannot see or cancel a debt and a member cannot administer`() {
         val d = Debt()
         val other = UUID.randomUUID()
         client(other).get().uri("/api/v1/obligations/${d.id}").exchange().expectStatus().isNotFound
         client(other).post().uri("/api/v1/obligations/${d.id}/cancel").exchange().expectStatus().isNotFound
         assertEquals(0, client(other).get().uri("/api/v1/obligations").exchange().json().size())
-        request("clave-0003", "B", role = "MEMBER").expectStatus().isForbidden
+        request("clave-0003", "B", role = "MEMBER").expectStatus().isCreated
+        client(role = "MEMBER").post().uri("/api/v1/obligations/${d.id}/cancel").exchange().expectStatus().isForbidden
+        client(role = "MEMBER").get().uri("/api/v1/nuvei-account").exchange().expectStatus().isForbidden
         http.get().uri("/api/v1/obligations").exchange().expectStatus().isUnauthorized
         assertEquals("PENDING", d.status())
     }
@@ -257,6 +259,50 @@ class CollectFlowIT {
         assertEquals(1000, import("transaccion,bruto,neto,fecha\n$rows").expectStatus().isCreated.json()["totals"]["MATCHED"].intValue())
         val total = (1..1000).sumOf { 1000L + it }
         assertEquals(mapOf("CLIENT_BANK" to 900_000L, "PROVIDER_DEDUCTIONS" to total - 900_000, "PROVIDER_RECEIVABLE" to -total), balances())
+    }
+
+    @Test fun `the summary adds up in the database`() {
+        Debt(); Debt(500)
+        notice(tx(), Debt().open())
+        val s = client().get().uri("/api/v1/summary").exchange().expectStatus().isOk.json()
+        assertEquals(listOf(2L, 12_000L, 0L, 1L, 11_500L, 0L), listOf("pendingCount", "pendingCents", "overdueCount", "unsettledCount", "unsettledCents", "openIncidents").map { s[it].longValue() })
+    }
+
+    // ---- horario de acceso ----
+    private fun schedule(windows: String, user: String? = null, role: String = "OWNER") = client(role = role).put().uri("/api/v1/access/schedules").contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("""{"userId":${user?.let { "\"$it\"" }},"windows":$windows}""").exchange()
+
+    @Test fun `members only get in during their hours and the owner is never locked out`() {
+        val always = (1..7).joinToString(",", "[", "]") { """{"day":$it,"from":"00:00","to":"23:59"}""" }
+        fun list(role: String) = client(role = role).get().uri("/api/v1/obligations").exchange().returnResult(Void::class.java).status.value()
+        assertEquals(200, list("MEMBER"))
+        schedule("[]").expectStatus().isOk
+        assertEquals(403, list("MEMBER")); assertEquals(200, list("OWNER"))
+        val mine = client(role = "MEMBER").get().uri("/api/v1/access/me").exchange().expectStatus().isOk.json()
+        assertFalse(mine["allowedNow"].booleanValue())
+        schedule(always, "otra").expectStatus().isOk; assertEquals(403, list("MEMBER"))
+        schedule(always, "ana").expectStatus().isOk; assertEquals(200, list("MEMBER"))
+        schedule(always, "ana", "MEMBER").expectStatus().isForbidden
+        schedule("""[{"day":1,"from":"18:00","to":"08:00"}]""").expectStatus().isBadRequest
+        client().delete().uri("/api/v1/access/schedules?userId=ana").exchange().expectStatus().isNoContent; assertEquals(403, list("MEMBER"))
+        client().delete().uri("/api/v1/access/schedules").exchange().expectStatus().isNoContent; assertEquals(200, list("MEMBER"))
+        assertEquals(1, client().get().uri("/api/v1/access/schedules").exchange().json().size())
+    }
+
+    // ---- firma ----
+    @Test fun `a signature keeps the exact text and cannot be changed`() {
+        val d = Debt()
+        val text = client().get().uri("/api/v1/obligations/${d.id}/signatures/statement").exchange().expectStatus().isOk.json()["statement"].stringValue()
+        assertTrue(text.contains("115.00") && text.contains("Pensión enero"))
+        val png = java.util.Base64.getEncoder().encodeToString(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2))
+        fun sign(statement: String, image: String = png, of: UUID = org) = client(of, "MEMBER").post().uri("/api/v1/obligations/${d.id}/signatures").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(JSON.writeValueAsString(mapOf("signerName" to "Luz Paz", "signerDocument" to "0912345678", "statement" to statement, "image" to image))).exchange()
+        assertEquals(64, sign(text).expectStatus().isCreated.json()["evidenceHash"].stringValue().length)
+        sign("otro texto").expectStatus().isEqualTo(409)
+        sign(text, "AAAA").expectStatus().isBadRequest
+        sign(text, of = UUID.randomUUID()).expectStatus().isNotFound
+        assertEquals(png, client().get().uri("/api/v1/obligations/${d.id}/signatures").exchange().json()[0]["image"].stringValue())
+        DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { c -> assertFailsWith<java.sql.SQLException> { c.createStatement().execute("UPDATE signature SET signer_name = 'x'") } }
     }
 
     // ---- base de datos ----

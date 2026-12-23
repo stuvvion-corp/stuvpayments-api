@@ -3,6 +3,7 @@ package org.stuvvion.stuvpayments.collections.application
 import java.time.Instant
 import java.util.UUID
 import org.stuvvion.stuvpayments.accounts.api.NuveiCredentials
+import org.stuvvion.stuvpayments.collections.domain.CollectionSummary
 import org.stuvvion.stuvpayments.collections.domain.Incident
 import org.stuvvion.stuvpayments.collections.domain.IncidentKind
 import org.stuvvion.stuvpayments.collections.domain.Obligation
@@ -23,6 +24,8 @@ interface CollectionRepository {
     suspend fun lockObligation(id: UUID): Obligation?
     suspend fun setStatus(id: UUID, status: ObligationStatus, at: Instant)
     suspend fun obligations(organizationId: UUID, status: ObligationStatus?, before: Obligation?, limit: Int): List<Obligation>
+
+    suspend fun summary(organizationId: UUID): CollectionSummary
 
     suspend fun openLink(obligationId: UUID): PaymentLink?
     suspend fun link(organizationId: UUID, id: UUID): PaymentLink?

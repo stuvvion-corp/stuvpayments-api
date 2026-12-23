@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.toList
 import org.springframework.r2dbc.core.DatabaseClient
+import org.springframework.r2dbc.core.awaitOne
 import org.springframework.r2dbc.core.awaitOneOrNull
 import org.springframework.r2dbc.core.awaitRowsUpdated
 import org.springframework.r2dbc.core.flow
@@ -52,6 +53,17 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
         if (before != null) spec = spec.bind("at", before.createdAt.utc()).bind("id", before.id)
         return spec.map { r, _ -> r.obligation() }.flow().toList()
     }
+
+    override suspend fun summary(organizationId: UUID): CollectionSummary = db.sql(
+        """SELECT o.*, p.*, i.* FROM
+             (SELECT count(*) AS pending, coalesce(sum(amount_cents), 0)::bigint AS pending_cents, count(*) FILTER (WHERE due_date < d.today) AS overdue,
+                     coalesce(sum(amount_cents) FILTER (WHERE due_date < d.today), 0)::bigint AS overdue_cents
+                FROM obligation, (SELECT (now() AT TIME ZONE 'America/Guayaquil')::date AS today) d WHERE org_id = :org AND status = 'PENDING') o,
+             (SELECT count(*) AS unsettled, coalesce(sum(amount_cents), 0)::bigint AS unsettled_cents FROM payment WHERE org_id = :org AND settled_at IS NULL AND status = 'APPROVED') p,
+             (SELECT count(*) AS incidents FROM incident WHERE org_id = :org AND resolved_at IS NULL) i""",
+    ).bind("org", organizationId).map { r, _ ->
+        CollectionSummary(r.long("pending"), r.long("pending_cents"), r.long("overdue"), r.long("overdue_cents"), r.long("unsettled"), r.long("unsettled_cents"), r.long("incidents"))
+    }.awaitOne()
 
     override suspend fun openLink(obligationId: UUID): PaymentLink? =
         db.sql("SELECT * FROM payment_link WHERE obligation_id = :id AND status = 'OPEN'").bind("id", obligationId).map { r, _ -> r.link() }.awaitOneOrNull()

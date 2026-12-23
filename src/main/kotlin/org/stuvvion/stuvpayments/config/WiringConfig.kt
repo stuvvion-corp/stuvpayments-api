@@ -8,6 +8,9 @@ import org.springframework.http.client.reactive.ReactorClientHttpConnector
 import org.springframework.r2dbc.core.DatabaseClient
 import org.springframework.transaction.reactive.TransactionalOperator
 import org.springframework.web.reactive.function.client.WebClient
+import org.stuvvion.stuvpayments.access.adapter.AccessScheduleFilter
+import org.stuvvion.stuvpayments.access.adapter.R2dbcAccessRepository
+import org.stuvvion.stuvpayments.access.application.AccessService
 import org.stuvvion.stuvpayments.accounts.adapter.AesGcmSecretCipher
 import org.stuvvion.stuvpayments.accounts.adapter.R2dbcNuveiAccountRepository
 import org.stuvvion.stuvpayments.accounts.application.NuveiAccountService
@@ -24,6 +27,8 @@ import org.stuvvion.stuvpayments.settlements.adapter.R2dbcSettlementRepository
 import org.stuvvion.stuvpayments.settlements.application.SettlementService
 import org.stuvvion.stuvpayments.shared.adapter.R2dbcTransactionRunner
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
+import org.stuvvion.stuvpayments.signatures.adapter.R2dbcSignatureRepository
+import org.stuvvion.stuvpayments.signatures.application.SignatureService
 import reactor.netty.http.client.HttpClient
 
 @Configuration
@@ -40,6 +45,10 @@ class WiringConfig {
 
     @Bean fun ledgerService(db: DatabaseClient) = LedgerService(R2dbcLedgerRepository(db))
     @Bean fun obligationService(db: DatabaseClient, ledger: LedgerService, tx: TransactionRunner, clock: Clock) = ObligationService(R2dbcCollectionRepository(db), ledger, tx, clock)
+
+    @Bean fun accessService(db: DatabaseClient, clock: Clock) = AccessService(R2dbcAccessRepository(db), clock)
+    @Bean fun accessScheduleFilter(access: AccessService) = AccessScheduleFilter(access)
+    @Bean fun signatureService(db: DatabaseClient, obligations: ObligationService, clock: Clock) = SignatureService(R2dbcSignatureRepository(db), obligations, clock)
 
     @Bean fun paymentLinkService(
         db: DatabaseClient, accounts: NuveiAccountService, gateway: LinkGateway, tx: TransactionRunner, clock: Clock, @Value("\${stuvpayments.public-url}") publicUrl: String,

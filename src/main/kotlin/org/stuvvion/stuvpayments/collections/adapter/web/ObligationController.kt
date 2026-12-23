@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController
 import org.stuvvion.stuvpayments.collections.application.NewObligation
 import org.stuvvion.stuvpayments.collections.application.ObligationService
 import org.stuvvion.stuvpayments.collections.application.PaymentLinkService
+import org.stuvvion.stuvpayments.collections.domain.CollectionSummary
 import org.stuvvion.stuvpayments.collections.domain.Incident
 import org.stuvvion.stuvpayments.collections.domain.IncidentKind
 import org.stuvvion.stuvpayments.collections.domain.Obligation
@@ -55,10 +56,14 @@ class ResolutionRequest(val resolution: String)
 @RequestMapping("/api/v1")
 class ObligationController(private val obligations: ObligationService, private val links: PaymentLinkService) {
 
+    @GetMapping("/summary")
+    suspend fun summary(auth: Authentication): CollectionSummary = obligations.summary(auth.organizationId())
+
+    /** Cualquier miembro puede crear cobros; anularlos es del propietario. */
     @PostMapping("/obligations")
     @ResponseStatus(HttpStatus.CREATED)
     suspend fun create(auth: Authentication, @RequestHeader("Idempotency-Key") key: String, @RequestBody b: ObligationRequest): ObligationResponse =
-        obligations.create(auth.owner(), key, NewObligation(b.reference, b.payerName, b.payerEmail, b.concept, b.amountCents, b.vatPercent, b.dueDate)).view()
+        obligations.create(auth.organizationId(), key, NewObligation(b.reference, b.payerName, b.payerEmail, b.concept, b.amountCents, b.vatPercent, b.dueDate)).view()
 
     /** De la más reciente a la más antigua. [before]: id de la última fila recibida. */
     @GetMapping("/obligations")

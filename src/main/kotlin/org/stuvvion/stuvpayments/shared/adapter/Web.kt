@@ -54,8 +54,11 @@ fun Authentication.organizationId(): UUID =
     (this as? JwtAuthenticationToken)?.token?.getClaimAsString("org_id")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         ?: throw ForbiddenOperationException("token has no organization")
 
-/** Las escrituras exigen el rol OWNER de la organización. Devuelve la organización. */
+/** Rol dentro de la organización. Los demás miembros son operadores. */
+fun Authentication.isOwner(): Boolean = (this as? JwtAuthenticationToken)?.token?.getClaimAsString("role") == "OWNER"
+
+/** La administración exige el rol OWNER de la organización. Devuelve la organización. */
 fun Authentication.owner(): UUID {
-    if ((this as? JwtAuthenticationToken)?.token?.getClaimAsString("role") != "OWNER") throw ForbiddenOperationException("owner role required")
+    if (!isOwner()) throw ForbiddenOperationException("owner role required")
     return organizationId()
 }

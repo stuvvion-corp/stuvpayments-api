@@ -8,6 +8,8 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
+import org.stuvvion.stuvpayments.collections.api.ObligationsApi
+import org.stuvvion.stuvpayments.collections.domain.CollectionSummary
 import org.stuvvion.stuvpayments.collections.domain.Incident
 import org.stuvvion.stuvpayments.collections.domain.Obligation
 import org.stuvvion.stuvpayments.collections.domain.ObligationStatus
@@ -19,6 +21,7 @@ import org.stuvvion.stuvpayments.ledger.api.Posting
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
+import org.stuvvion.stuvpayments.shared.domain.Money
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 
 data class NewObligation(
@@ -27,7 +30,7 @@ data class NewObligation(
 
 class ObligationDetail(val obligation: Obligation, val payments: List<Payment>)
 
-class ObligationService(private val repo: CollectionRepository, private val ledger: LedgerApi, private val tx: TransactionRunner, private val clock: Clock) {
+class ObligationService(private val repo: CollectionRepository, private val ledger: LedgerApi, private val tx: TransactionRunner, private val clock: Clock) : ObligationsApi {
     private val random = SecureRandom()
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
@@ -77,6 +80,12 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
             }
             else -> throw ConflictException("obligation is already paid")
         }
+    }
+
+    suspend fun summary(organizationId: UUID): CollectionSummary = repo.summary(organizationId)
+
+    override suspend fun statement(organizationId: UUID, obligationId: UUID): String? = repo.obligation(organizationId, obligationId)?.let {
+        "Acepto el cobro de US$ ${Money.decimal(it.amountCents).toPlainString()} por \"${it.concept}\" (referencia ${it.reference})."
     }
 
     suspend fun unsettled(organizationId: UUID, limit: Int): List<Payment> = repo.unsettled(organizationId, limit.coerceIn(1, 200))

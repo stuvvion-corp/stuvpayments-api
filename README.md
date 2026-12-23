@@ -1,12 +1,18 @@
 # stuvpayments-api
 
-STUVVION PAYMENTS. Un solo servicio con módulos separados. El primer producto es **STUV COLLECT**; los siguientes se añaden como módulos nuevos y reutilizan los comunes.
+STUVVION PAYMENTS. El primer producto es **STUV COLLECT**; los siguientes se añaden como módulos nuevos y reutilizan los comunes.
+
+API y página de pago de STUVVION PAYMENTS: Spring Boot, Kotlin, WebFlux y PostgreSQL. La app de escritorio está en [stuvpayments-app](https://github.com/stuvvion-corp/stuvpayments-app). Qué se pidió y qué falta: [docs/REQUISITOS.md](docs/REQUISITOS.md).
+
+## Módulos
 
 | Módulo | Qué hace |
 |---|---|
 | `accounts` | Cuenta de Nuvei de cada cliente. Común |
 | `ledger` | Contabilidad de doble partida. Común |
 | `settlements` | Conciliación con el abono en el banco. Común |
+| `access` | Horarios en los que cada operador puede usar el sistema. Común |
+| `signatures` | Firma del cliente en pantalla y su evidencia. Común |
 | `collections` | STUV COLLECT: deudas, página de pago y avisos |
 
 ## STUV COLLECT
@@ -24,7 +30,7 @@ Cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nu
 
 ## API
 
-JWT de Management. Consultar: cualquier miembro. Escribir, y ver la cuenta de Nuvei: solo `OWNER`. Importes en centavos de USD.
+JWT de Management. Los operadores (`MEMBER`) consultan, crean cobros y toman firmas. Anular, conciliar, resolver diferencias, los horarios y la cuenta de Nuvei: solo `OWNER`. Importes en centavos de USD.
 
 | Ruta | Uso |
 |---|---|
@@ -33,10 +39,16 @@ JWT de Management. Consultar: cualquier miembro. Escribir, y ver la cuenta de Nu
 | `GET /api/v1/obligations` | Lista. Filtros `status`, `before`, `limit` |
 | `GET /api/v1/obligations/{id}` | Detalle con sus pagos |
 | `POST /api/v1/obligations/{id}/cancel` | Anular una deuda pendiente |
+| `GET /api/v1/summary` | Totales de la pantalla de inicio, calculados en la base |
+| `GET, POST /api/v1/obligations/{id}/signatures`, `GET …/signatures/statement` | Firmas del cliente y el texto que acepta |
+| `GET /api/v1/access/me` | Si la persona puede entrar ahora |
+| `GET, PUT, DELETE /api/v1/access/schedules` | Horarios de los operadores |
 | `GET /api/v1/payments/unsettled` | Pagos aprobados que Nuvei aún no ha abonado |
 | `POST /api/v1/settlements` | Importar una liquidación |
 | `GET /api/v1/incidents`, `POST /api/v1/incidents/{id}/resolve` | Diferencias que revisa una persona |
 | `GET /api/v1/ledger/balances` | Totales por cuenta contable |
+
+Fuera de su horario, un operador recibe 403 con el código `outside_schedule`.
 
 El archivo de liquidación usa un [formato propio](docs/FORMATO_LIQUIDACION.md). El mismo archivo no se importa dos veces: para reintentar líneas desconocidas, súbelas en un archivo nuevo.
 
@@ -63,4 +75,4 @@ El archivo de liquidación usa un [formato propio](docs/FORMATO_LIQUIDACION.md).
 ./gradlew integrationTest   # requiere Docker (PostgreSQL 17)
 ```
 
-Los contextos (`accounts`, `collections`, `ledger`, `settlements`) solo se hablan por sus paquetes `api`; `ArchitectureTest` lo comprueba. Las variables de entorno están en `.env.example`.
+Los contextos (cada módulo de la tabla) solo se hablan por sus paquetes `api`; `ArchitectureTest` lo comprueba. Las variables de entorno están en `.env.example`.
