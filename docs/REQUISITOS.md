@@ -10,11 +10,12 @@ Actualizado el 23 de diciembre de 2026.
 | Compatible con las impresoras | Hecho con el diálogo del sistema. Falta probar con impresoras reales |
 | Horarios de acceso | Hecho. Por organización o por operador; lo exige el backend |
 | Firma del cliente en pantalla | Hecho |
-| Entrar con huella | Pendiente |
+| Entrar con huella | Hecho con Touch ID y Windows Hello, opcional. Falta probarlo en un Mac y un Windows reales |
 | Backend Spring Boot, Kotlin, WebFlux | Hecho |
-| Inteligencia artificial | Pendiente: falta elegir proveedor y presupuesto |
+| Inteligencia artificial | Hecho: tokens prepagados, preguntas sobre cobros, recordatorios y explicación de diferencias. Falta probarla con el modelo real y definir los precios |
+| Recordatorios automáticos por correo | Hecho. Falta probar con el correo real |
 | Cobro real con Nuvei | Pendiente: nunca se ha ejecutado contra Nuvei, ni en pruebas |
-| Reembolsos desde la app, correos al pagador, facturación | Pendientes |
+| Reembolsos desde la app, facturación | Pendientes |
 
 ## Decisiones
 
@@ -22,10 +23,6 @@ Actualizado el 23 de diciembre de 2026.
 
 **La firma en pantalla es evidencia de aceptación.** Se guardan el trazo, el texto aceptado, la persona, la hora y una huella SHA-256, y no se puede modificar. No es la firma electrónica de los artículos 13 a 15 de la [Ley de Comercio Electrónico](https://www.arcotel.gob.ec/wp-content/uploads/2023/11/22_ley_de_comercio_electronico_firmas_y_mensajes_de_datos.pdf). Su valor legal debe confirmarlo un abogado.
 
-**La huella será la del equipo** (Touch ID y [Windows Hello](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)). Nunca sale del equipo ni llega a STUVVION, y la contraseña sigue disponible. La norma ecuatoriana de datos biométricos exige consentimiento explícito, una alternativa equivalente y una evaluación de impacto ([resumen](https://www.ecija.com/actualidad-insights/nueva-norma-general-para-el-tratamiento-de-datos-biometricos/)).
+**La huella es la del equipo** (Touch ID y [Windows Hello](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)). Nunca sale del equipo ni llega a STUVVION, y la contraseña sigue disponible. La norma ecuatoriana de datos biométricos exige consentimiento explícito, una alternativa equivalente y una evaluación de impacto ([resumen](https://www.ecija.com/actualidad-insights/nueva-norma-general-para-el-tratamiento-de-datos-biometricos/)).
 
-**La IA propone y una persona aprueba.** No mueve dinero, no anula cobros y no da pagos por confirmados. Orden propuesto:
-
-1. Explicar cada diferencia de la conciliación y sugerir cómo resolverla.
-2. Redactar recordatorios para quien debe, según su historial.
-3. Responder preguntas sobre los cobros ("¿quién me debe más de 30 días?").
+**La IA propone y una persona decide.** Usa Amazon Bedrock con el rol del servidor, como StuvGraph. Cada organización paga sus tokens por adelantado; al confirmarse el pago se activa sola y al agotarse se detiene. No mueve dinero, no anula cobros y no da pagos por confirmados.

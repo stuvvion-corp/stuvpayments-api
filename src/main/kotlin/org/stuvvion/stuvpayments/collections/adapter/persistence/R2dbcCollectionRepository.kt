@@ -11,7 +11,10 @@ import org.springframework.r2dbc.core.awaitOne
 import org.springframework.r2dbc.core.awaitOneOrNull
 import org.springframework.r2dbc.core.awaitRowsUpdated
 import org.springframework.r2dbc.core.flow
+import org.stuvvion.stuvpayments.collections.api.ReceivableFilter
+import org.stuvvion.stuvpayments.collections.api.ReceivableOrder
 import org.stuvvion.stuvpayments.collections.application.CollectionRepository
+import org.stuvvion.stuvpayments.collections.application.FoundObligations
 import org.stuvvion.stuvpayments.collections.application.StoredObligation
 import org.stuvvion.stuvpayments.collections.domain.*
 import org.stuvvion.stuvpayments.shared.adapter.*
@@ -64,6 +67,41 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
     ).bind("org", organizationId).map { r, _ ->
         CollectionSummary(r.long("pending"), r.long("pending_cents"), r.long("overdue"), r.long("overdue_cents"), r.long("unsettled"), r.long("unsettled_cents"), r.long("incidents"))
     }.awaitOne()
+
+    override suspend fun pendingDueOn(organizationId: UUID, date: LocalDate, after: UUID?, limit: Int): List<Obligation> {
+        val spec = db.sql("SELECT * FROM obligation WHERE org_id = :org AND status = 'PENDING' AND due_date = :date${if (after == null) "" else " AND id > :after"} ORDER BY id LIMIT :limit")
+            .bind("org", organizationId).bind("date", date).bind("limit", limit)
+        return (if (after == null) spec else spec.bind("after", after)).map { r, _ -> r.obligation() }.flow().toList()
+    }
+
+    override suspend fun search(organizationId: UUID, filter: ReceivableFilter, limit: Int): FoundObligations {
+        val where = mutableListOf("o.org_id = :org")
+        val values = mutableMapOf<String, Any>("org" to organizationId)
+        fun add(value: Any?, name: String, condition: String) { if (value != null) { where += condition; values[name] = value } }
+        add(filter.status, "status", "o.status = :status")
+        add(filter.minDaysOverdue, "overdue", "o.status = 'PENDING' AND o.due_date <= (now() AT TIME ZONE '$ZONE')::date - CAST(:overdue AS int)")
+        add(filter.dueFrom, "dueFrom", "o.due_date >= :dueFrom")
+        add(filter.dueTo, "dueTo", "o.due_date <= :dueTo")
+        add(filter.createdFrom, "createdFrom", "o.created_at >= (CAST(:createdFrom AS date)::timestamp AT TIME ZONE '$ZONE')")
+        add(filter.createdTo, "createdTo", "o.created_at < ((CAST(:createdTo AS date) + 1)::timestamp AT TIME ZONE '$ZONE')")
+        if (filter.paidFrom != null || filter.paidTo != null) {
+            val from = filter.paidFrom?.let { values["paidFrom"] = it; " AND p.approved_at >= (CAST(:paidFrom AS date)::timestamp AT TIME ZONE '$ZONE')" }.orEmpty()
+            val to = filter.paidTo?.let { values["paidTo"] = it; " AND p.approved_at < ((CAST(:paidTo AS date) + 1)::timestamp AT TIME ZONE '$ZONE')" }.orEmpty()
+            where += "EXISTS (SELECT 1 FROM payment p WHERE p.obligation_id = o.id AND NOT p.excess AND p.status = 'APPROVED'$from$to)"
+        }
+        add(filter.payer, "payer", "position(lower(:payer) IN lower(o.payer_name)) > 0")
+        add(filter.minCents, "min", "o.amount_cents >= :min")
+        add(filter.maxCents, "max", "o.amount_cents <= :max")
+        val order = when (filter.order) {
+            ReceivableOrder.NEWEST -> "o.created_at DESC, o.id DESC"
+            ReceivableOrder.OLDEST_DUE -> "o.due_date NULLS LAST, o.id"
+            ReceivableOrder.LARGEST -> "o.amount_cents DESC, o.id"
+        }
+        fun query(sql: String) = values.entries.fold(db.sql("$sql FROM obligation o WHERE ${where.joinToString(" AND ")}" + if (sql == ROWS) " ORDER BY $order LIMIT :limit" else "")) { s, (k, v) -> s.bind(k, v) }
+        val (count, total) = query("SELECT count(*) AS n, coalesce(sum(o.amount_cents), 0)::bigint AS total").map { r, _ -> r.long("n") to r.long("total") }.awaitOne()
+        val items = if (count == 0L) emptyList() else query(ROWS).bind("limit", limit).map { r, _ -> r.obligation() }.flow().toList()
+        return FoundObligations(count, total, items)
+    }
 
     override suspend fun openLink(obligationId: UUID): PaymentLink? =
         db.sql("SELECT * FROM payment_link WHERE obligation_id = :id AND status = 'OPEN'").bind("id", obligationId).map { r, _ -> r.link() }.awaitOneOrNull()
@@ -135,10 +173,10 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
 
     override suspend fun incidents(organizationId: UUID, resolved: Boolean, limit: Int): List<Incident> =
         db.sql("SELECT * FROM incident WHERE org_id = :org AND (resolved_at IS NOT NULL) = :resolved ORDER BY created_at DESC LIMIT :limit")
-            .bind("org", organizationId).bind("resolved", resolved).bind("limit", limit).map { r, _ ->
-                Incident(r.uuid("id"), r.uuid("org_id"), IncidentKind.valueOf(r.text("kind")), r.text("provider_tx"), r.get("obligation_id", UUID::class.java), r.text("detail"),
-                    r.instant("created_at"), r.instantOrNull("resolved_at"), r.textOrNull("resolved_by"), r.textOrNull("resolution"))
-            }.flow().toList()
+            .bind("org", organizationId).bind("resolved", resolved).bind("limit", limit).map { r, _ -> r.incident() }.flow().toList()
+
+    override suspend fun incident(organizationId: UUID, id: UUID): Incident? =
+        db.sql("SELECT * FROM incident WHERE org_id = :org AND id = :id").bind("org", organizationId).bind("id", id).map { r, _ -> r.incident() }.awaitOneOrNull()
 
     override suspend fun resolveIncident(organizationId: UUID, id: UUID, by: String, resolution: String, at: Instant): Boolean =
         db.sql("UPDATE incident SET resolved_at = :at, resolved_by = :by, resolution = :text WHERE org_id = :org AND id = :id AND resolved_at IS NULL")
@@ -153,10 +191,20 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
         get("vat_percent", BigDecimal::class.java)!!, get("due_date", LocalDate::class.java), ObligationStatus.valueOf(text("status")), instant("created_at"), instant("updated_at"),
     )
 
+    private fun Readable.incident() = Incident(
+        uuid("id"), uuid("org_id"), IncidentKind.valueOf(text("kind")), text("provider_tx"), get("obligation_id", UUID::class.java), text("detail"),
+        instant("created_at"), instantOrNull("resolved_at"), textOrNull("resolved_by"), textOrNull("resolution"),
+    )
+
     private fun Readable.link() = PaymentLink(uuid("id"), uuid("org_id"), uuid("obligation_id"), textOrNull("url"), text("status") == "OPEN", instant("created_at"), instant("expires_at"))
 
     private fun Readable.payment() = Payment(
         uuid("id"), uuid("org_id"), uuid("obligation_id"), uuid("link_id"), text("provider_tx"), textOrNull("authorization_code"), long("amount_cents"), bool("excess"),
         PaymentStatus.valueOf(text("status")), instant("approved_at"), instantOrNull("reversed_at"), instantOrNull("settled_at"), longOrNull("net_cents"),
     )
+
+    private companion object {
+        const val ZONE = "America/Guayaquil"
+        const val ROWS = "SELECT o.*"
+    }
 }

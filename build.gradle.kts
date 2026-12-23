@@ -44,6 +44,8 @@ dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.coroutines.reactor)
     implementation(libs.serialization.json)
+    // IA: solo se usa el cliente asíncrono (Netty)
+    implementation(libs.aws.bedrock) { exclude(module = "apache-client"); exclude(module = "apache5-client") }
 
     testImplementation(libs.boot.test)
     testImplementation(libs.reactor.test)

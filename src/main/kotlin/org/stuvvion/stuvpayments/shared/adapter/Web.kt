@@ -11,9 +11,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.bind.support.WebExchangeBindException
 import org.springframework.web.server.ResponseStatusException
+import org.stuvvion.stuvpayments.shared.domain.AiUnavailableException
 import org.stuvvion.stuvpayments.shared.domain.CollectException
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.ForbiddenOperationException
+import org.stuvvion.stuvpayments.shared.domain.InsufficientTokensException
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 import org.stuvvion.stuvpayments.shared.domain.ProviderException
@@ -33,6 +35,8 @@ class ApiExceptionHandler {
         is ConflictException -> reply(HttpStatus.CONFLICT, "conflict", e.message)
         is InvalidInputException -> reply(HttpStatus.BAD_REQUEST, "invalid_input", e.message)
         is ForbiddenOperationException -> reply(HttpStatus.FORBIDDEN, "forbidden", e.message)
+        is InsufficientTokensException -> reply(HttpStatus.PAYMENT_REQUIRED, "insufficient_tokens", e.message)
+        is AiUnavailableException -> reply(HttpStatus.BAD_GATEWAY, "ai_unavailable", "the AI model is not available")
         is ProviderException -> reply(HttpStatus.BAD_GATEWAY, "provider_unavailable", "payment provider is not available")
     }
 
@@ -53,6 +57,9 @@ class ApiExceptionHandler {
 fun Authentication.organizationId(): UUID =
     (this as? JwtAuthenticationToken)?.token?.getClaimAsString("org_id")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         ?: throw ForbiddenOperationException("token has no organization")
+
+/** Correo del usuario, si el token lo trae. */
+fun Authentication.email(): String? = (this as? JwtAuthenticationToken)?.token?.getClaimAsString("email")
 
 /** Rol dentro de la organización. Los demás miembros son operadores. */
 fun Authentication.isOwner(): Boolean = (this as? JwtAuthenticationToken)?.token?.getClaimAsString("role") == "OWNER"

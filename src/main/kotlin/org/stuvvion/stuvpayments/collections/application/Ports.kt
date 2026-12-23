@@ -1,8 +1,10 @@
 package org.stuvvion.stuvpayments.collections.application
 
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 import org.stuvvion.stuvpayments.accounts.api.NuveiCredentials
+import org.stuvvion.stuvpayments.collections.api.ReceivableFilter
 import org.stuvvion.stuvpayments.collections.domain.CollectionSummary
 import org.stuvvion.stuvpayments.collections.domain.Incident
 import org.stuvvion.stuvpayments.collections.domain.IncidentKind
@@ -13,6 +15,8 @@ import org.stuvvion.stuvpayments.collections.domain.PaymentLink
 import org.stuvvion.stuvpayments.collections.domain.ProviderNotice
 
 class StoredObligation(val obligation: Obligation, val requestHash: String)
+
+class FoundObligations(val count: Long, val totalCents: Long, val items: List<Obligation>)
 
 interface CollectionRepository {
     /** false si ya existe esa clave de idempotencia o esa referencia. */
@@ -26,6 +30,10 @@ interface CollectionRepository {
     suspend fun obligations(organizationId: UUID, status: ObligationStatus?, before: Obligation?, limit: Int): List<Obligation>
 
     suspend fun summary(organizationId: UUID): CollectionSummary
+
+    suspend fun pendingDueOn(organizationId: UUID, date: LocalDate, after: UUID?, limit: Int): List<Obligation>
+    /** Total y primeras [limit] filas que cumplen [filter]. */
+    suspend fun search(organizationId: UUID, filter: ReceivableFilter, limit: Int): FoundObligations
 
     suspend fun openLink(obligationId: UUID): PaymentLink?
     suspend fun link(organizationId: UUID, id: UUID): PaymentLink?
@@ -47,6 +55,7 @@ interface CollectionRepository {
     /** Idempotente por tipo y transacción. */
     suspend fun openIncident(organizationId: UUID, kind: IncidentKind, providerTx: String, obligationId: UUID?, detail: String, at: Instant)
     suspend fun incidents(organizationId: UUID, resolved: Boolean, limit: Int): List<Incident>
+    suspend fun incident(organizationId: UUID, id: UUID): Incident?
     suspend fun resolveIncident(organizationId: UUID, id: UUID, by: String, resolution: String, at: Instant): Boolean
     /** Serializa los avisos de una misma transacción hasta que termine la transacción de base de datos. */
     suspend fun lockTransaction(organizationId: UUID, providerTx: String)

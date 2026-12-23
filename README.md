@@ -13,6 +13,8 @@ API y página de pago de STUVVION PAYMENTS: Spring Boot, Kotlin, WebFlux y Postg
 | `settlements` | Conciliación con el abono en el banco. Común |
 | `access` | Horarios en los que cada operador puede usar el sistema. Común |
 | `signatures` | Firma del cliente en pantalla y su evidencia. Común |
+| `ai` | Asistente con Amazon Bedrock y tokens prepagados. Común |
+| `reminders` | Recordatorios de pago por correo. Común |
 | `collections` | STUV COLLECT: deudas, página de pago y avisos |
 
 ## STUV COLLECT
@@ -43,6 +45,12 @@ JWT de Management. Los operadores (`MEMBER`) consultan, crean cobros y toman fir
 | `GET, POST /api/v1/obligations/{id}/signatures`, `GET …/signatures/statement` | Firmas del cliente y el texto que acepta |
 | `GET /api/v1/access/me` | Si la persona puede entrar ahora |
 | `GET, PUT, DELETE /api/v1/access/schedules` | Horarios de los operadores |
+| `GET, PUT /api/v1/reminder-rule` | Recordatorios automáticos: días, asunto y mensaje |
+| `GET, POST /api/v1/obligations/{id}/reminders` | Recordatorios de un cobro; enviar uno revisado |
+| `GET /api/v1/ai/tokens`, `POST /api/v1/ai/tokens/purchases` | Saldo y compra de tokens de IA |
+| `POST /api/v1/ai/questions` | Pregunta en español sobre los cobros |
+| `POST /api/v1/ai/obligations/{id}/reminder` | Borrador de recordatorio |
+| `POST /api/v1/ai/incidents/{id}/explanation` | Explica una diferencia |
 | `GET /api/v1/payments/unsettled` | Pagos aprobados que Nuvei aún no ha abonado |
 | `POST /api/v1/settlements` | Importar una liquidación |
 | `GET /api/v1/incidents`, `POST /api/v1/incidents/{id}/resolve` | Diferencias que revisa una persona |
@@ -51,6 +59,19 @@ JWT de Management. Los operadores (`MEMBER`) consultan, crean cobros y toman fir
 Fuera de su horario, un operador recibe 403 con el código `outside_schedule`.
 
 El archivo de liquidación usa un [formato propio](docs/FORMATO_LIQUIDACION.md). El mismo archivo no se importa dos veces: para reintentar líneas desconocidas, súbelas en un archivo nuevo.
+
+## Inteligencia artificial
+
+- **Prepago.** La organización compra un paquete de tokens a STUVVION. La compra es un cobro más, de la organización indicada en `AI_SELLER_ORG_ID`, y los tokens se activan solos cuando Nuvei confirma el pago.
+- **Sin saldo no hay IA.** Cada consulta aparta antes el máximo que puede gastar y al terminar cobra lo que gastó. Si no alcanza, responde 402 (`insufficient_tokens`). Si la consulta falla, no cobra.
+- **Solo lee y propone.** No puede mover dinero, anular cobros ni enviar mensajes.
+- **Datos mínimos.** El modelo no recibe el nombre, el correo ni el enlace de quien paga (salvo lo que alguien escriba en una pregunta o en el concepto), y no se guardan los textos.
+- **Las cifras no las escribe la IA.** Convierte la pregunta en un filtro; la base busca y suma, y la app muestra qué se buscó.
+- **Precios:** `AI_PACKAGES=tokens:centavos,…` con IVA incluido. Vacío: no se venden. Si la cuenta de Nuvei vendedora está en pruebas, los pagos de prueba también activan tokens.
+
+## Recordatorios
+
+Salen entre las 9:00 y las 19:00 de Ecuador, uno por cobro y día configurado, solo si el cobro sigue pendiente y la cuenta de Nuvei está activa. Un correo fallido se reintenta hasta tres veces con la misma clave de idempotencia. Los que envía una persona se limitan a tres cada 24 horas por cobro. Usan la API de Resend (`RESEND_API_KEY`, `MAIL_FROM`), como Facturación.
 
 ## Garantías, y qué las sostiene
 

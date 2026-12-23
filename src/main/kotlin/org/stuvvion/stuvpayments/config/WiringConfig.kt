@@ -1,11 +1,14 @@
 package org.stuvvion.stuvpayments.config
 
+import java.math.BigDecimal
 import java.time.Clock
+import java.util.UUID
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.client.reactive.ReactorClientHttpConnector
 import org.springframework.r2dbc.core.DatabaseClient
+import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.transaction.reactive.TransactionalOperator
 import org.springframework.web.reactive.function.client.WebClient
 import org.stuvvion.stuvpayments.access.adapter.AccessScheduleFilter
@@ -14,6 +17,13 @@ import org.stuvvion.stuvpayments.access.application.AccessService
 import org.stuvvion.stuvpayments.accounts.adapter.AesGcmSecretCipher
 import org.stuvvion.stuvpayments.accounts.adapter.R2dbcNuveiAccountRepository
 import org.stuvvion.stuvpayments.accounts.application.NuveiAccountService
+import org.stuvvion.stuvpayments.ai.adapter.BedrockTextModel
+import org.stuvvion.stuvpayments.ai.adapter.R2dbcTokenRepository
+import org.stuvvion.stuvpayments.ai.application.AssistantService
+import org.stuvvion.stuvpayments.ai.application.TextModel
+import org.stuvvion.stuvpayments.ai.application.TokenService
+import org.stuvvion.stuvpayments.ai.application.TokenShop
+import org.stuvvion.stuvpayments.ai.domain.TokenPackage
 import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiGateway
 import org.stuvvion.stuvpayments.collections.adapter.persistence.R2dbcCollectionRepository
 import org.stuvvion.stuvpayments.collections.application.LinkGateway
@@ -21,8 +31,14 @@ import org.stuvvion.stuvpayments.collections.application.NoticeVerifier
 import org.stuvvion.stuvpayments.collections.application.ObligationService
 import org.stuvvion.stuvpayments.collections.application.PaymentLinkService
 import org.stuvvion.stuvpayments.collections.application.PaymentService
+import org.stuvvion.stuvpayments.collections.application.ReceivablesFacade
 import org.stuvvion.stuvpayments.ledger.adapter.R2dbcLedgerRepository
 import org.stuvvion.stuvpayments.ledger.application.LedgerService
+import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
+import org.stuvvion.stuvpayments.reminders.adapter.ReminderScheduler
+import org.stuvvion.stuvpayments.reminders.adapter.ResendMailSender
+import org.stuvvion.stuvpayments.reminders.application.MailSender
+import org.stuvvion.stuvpayments.reminders.application.ReminderService
 import org.stuvvion.stuvpayments.settlements.adapter.R2dbcSettlementRepository
 import org.stuvvion.stuvpayments.settlements.application.SettlementService
 import org.stuvvion.stuvpayments.shared.adapter.R2dbcTransactionRunner
@@ -32,6 +48,7 @@ import org.stuvvion.stuvpayments.signatures.application.SignatureService
 import reactor.netty.http.client.HttpClient
 
 @Configuration
+@EnableScheduling
 class WiringConfig {
     @Bean fun clock(): Clock = Clock.systemUTC()
     @Bean fun transactionRunner(op: TransactionalOperator): TransactionRunner = R2dbcTransactionRunner(op)
@@ -54,8 +71,28 @@ class WiringConfig {
         db: DatabaseClient, accounts: NuveiAccountService, gateway: LinkGateway, tx: TransactionRunner, clock: Clock, @Value("\${stuvpayments.public-url}") publicUrl: String,
     ) = PaymentLinkService(R2dbcCollectionRepository(db), accounts, gateway, tx, clock, publicUrl)
 
-    @Bean fun paymentService(db: DatabaseClient, accounts: NuveiAccountService, verifier: NoticeVerifier, ledger: LedgerService, tx: TransactionRunner, clock: Clock) =
-        PaymentService(R2dbcCollectionRepository(db), accounts, verifier, ledger, tx, clock)
+    @Bean fun paymentService(db: DatabaseClient, accounts: NuveiAccountService, verifier: NoticeVerifier, ledger: LedgerService, tx: TransactionRunner, clock: Clock, tokens: TokenService) =
+        PaymentService(R2dbcCollectionRepository(db), accounts, verifier, ledger, tx, clock, tokens)
 
     @Bean fun settlementService(db: DatabaseClient, payments: PaymentService, tx: TransactionRunner, clock: Clock) = SettlementService(R2dbcSettlementRepository(db), payments, tx, clock)
+
+    @Bean fun receivablesFacade(db: DatabaseClient, obligations: ObligationService, links: PaymentLinkService) = ReceivablesFacade(R2dbcCollectionRepository(db), obligations, links)
+
+    @Bean fun tokenService(
+        db: DatabaseClient, tx: TransactionRunner, clock: Clock,
+        @Value("\${stuvpayments.ai.seller-org-id}") seller: String, @Value("\${stuvpayments.ai.packages}") packages: String, @Value("\${stuvpayments.ai.vat-percent}") vat: BigDecimal,
+    ) = TokenService(R2dbcTokenRepository(db), TokenShop(seller.trim().ifEmpty { null }?.let(UUID::fromString), TokenPackage.parse(packages), vat), tx, clock)
+
+    @Bean fun textModel(@Value("\${stuvpayments.ai.model}") model: String, @Value("\${stuvpayments.ai.region}") region: String, @Value("\${stuvpayments.ai.endpoint}") endpoint: String) =
+        BedrockTextModel(model, region, endpoint)
+
+    @Bean fun assistantService(receivables: ReceivablesFacade, tokens: TokenService, model: TextModel, clock: Clock) = AssistantService(receivables, tokens, model, clock)
+
+    @Bean fun mailSender(builder: WebClient.Builder, @Value("\${stuvpayments.mail.resend-api-key}") key: String, @Value("\${stuvpayments.mail.from}") from: String, @Value("\${stuvpayments.mail.resend-url}") url: String) =
+        ResendMailSender(builder.clone().build(), url, key, from)
+
+    @Bean fun reminderService(db: DatabaseClient, receivables: ReceivablesFacade, accounts: NuveiAccountService, mail: MailSender, tx: TransactionRunner, clock: Clock) =
+        ReminderService(R2dbcReminderRepository(db), receivables, accounts, mail, tx, clock)
+
+    @Bean fun reminderScheduler(reminders: ReminderService) = ReminderScheduler(reminders)
 }
