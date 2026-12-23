@@ -26,9 +26,15 @@ import org.stuvvion.stuvpayments.ai.application.TextModel
 import org.stuvvion.stuvpayments.ai.application.TokenService
 import org.stuvvion.stuvpayments.ai.application.TokenShop
 import org.stuvvion.stuvpayments.ai.domain.TokenPackage
+import org.stuvvion.stuvpayments.audit.adapter.AlertScheduler
 import org.stuvvion.stuvpayments.audit.adapter.AuditFilter
+import org.stuvvion.stuvpayments.audit.adapter.R2dbcAlertRepository
 import org.stuvvion.stuvpayments.audit.adapter.R2dbcAuditRepository
+import org.stuvvion.stuvpayments.audit.application.AlertService
 import org.stuvvion.stuvpayments.audit.application.AuditService
+import org.stuvvion.stuvpayments.availability.adapter.R2dbcUptimeRepository
+import org.stuvvion.stuvpayments.availability.adapter.UptimeScheduler
+import org.stuvvion.stuvpayments.availability.application.AvailabilityService
 import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiGateway
 import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiUrls
 import org.stuvvion.stuvpayments.claims.adapter.R2dbcClaimRepository
@@ -98,6 +104,10 @@ class WiringConfig {
     @Bean fun accessService(db: DatabaseClient, clock: Clock) = AccessService(R2dbcAccessRepository(db), clock)
     @Bean fun apiKeyService(db: DatabaseClient, clock: Clock) = ApiKeyService(R2dbcApiKeyRepository(db), clock)
     @Bean fun auditService(db: DatabaseClient, access: AccessService, clock: Clock) = AuditService(R2dbcAuditRepository(db), access, clock)
+    @Bean fun alertService(db: DatabaseClient, audit: AuditService, mail: MailSender, clock: Clock) = AlertService(R2dbcAlertRepository(db), audit, mail, clock)
+    @Bean fun alertScheduler(alerts: AlertService) = AlertScheduler(alerts)
+    @Bean fun availabilityService(db: DatabaseClient, clock: Clock) = AvailabilityService(R2dbcUptimeRepository(db), clock)
+    @Bean fun uptimeScheduler(availability: AvailabilityService) = UptimeScheduler(availability)
     @Bean fun auditFilter(audit: AuditService) = AuditFilter(audit)
     @Bean fun accessScheduleFilter(access: AccessService) = AccessScheduleFilter(access)
     @Bean fun signatureService(db: DatabaseClient, obligations: ObligationService, clock: Clock) = SignatureService(R2dbcSignatureRepository(db), obligations, clock)

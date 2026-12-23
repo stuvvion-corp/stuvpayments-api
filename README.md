@@ -132,6 +132,12 @@ Se devuelve el pago completo; Nuvei no documenta la devolución parcial para Ecu
 - Cada pago guarda su **día contable** al registrarse. Lo cobrado desde la hora de corte pasa al día siguiente, saltando feriados y fines de semana si así se configura. Cambiar el calendario no mueve lo ya registrado. Una devolución cuenta en el día en que se hace.
 - La **bitácora** guarda usuario, hora, IP, operación y resultado de cada cambio y descarga, también de los rechazados, y nunca el contenido enviado. PostgreSQL rechaza modificarla o borrarla; quien administre la base podría quitar esa protección.
 
+## Alertas y disponibilidad
+
+Cada cinco minutos se repasa la bitácora del día y se avisa cuando una misma persona llega a 5 devoluciones, 10 anulaciones, 10 intentos sin permiso, 20 descargas, 4 direcciones IP o 5 eliminaciones de datos personales (`AlertKind`; una clave de API, 200 descargas). Son límites iniciales elegidos por nosotros, no una norma. Solo avisa: no bloquea a nadie. Se ven en `GET /api/v1/alerts`, se cierran con una nota (`POST /api/v1/alerts/{id}/review`) y se abren de nuevo si la cuenta llega al doble. El propietario puede recibirlas por correo (`PUT /api/v1/alert-settings`).
+
+La disponibilidad se mide con un latido cada 15 segundos que también comprueba la base (`GET /api/v1/availability`, por mes, con cada interrupción). Una pausa de hasta 45 segundos no cuenta. Las paradas para actualizar sí cuentan. Como mide desde dentro, **no ve los fallos del dominio, de Nginx ni de la red**: para un compromiso contractual hace falta además un monitor externo que consulte `/actuator/health`.
+
 ## Inteligencia artificial
 
 - **Prepago.** La organización compra un paquete de tokens a STUVVION. La compra es un cobro más, de la organización indicada en `AI_SELLER_ORG_ID`, y los tokens se activan solos cuando Nuvei confirma el pago.

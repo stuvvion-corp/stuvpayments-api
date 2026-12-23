@@ -36,7 +36,7 @@ class AuditService(private val repo: AuditRepository, private val members: Membe
         return repo.between(organizationId, EcuadorTime.startOf(from), EcuadorTime.startOf(to.plusDays(1)))
     }
 
-    private suspend fun authorize(organizationId: UUID, reader: String, owner: Boolean) {
+    internal suspend fun authorize(organizationId: UUID, reader: String, owner: Boolean) {
         if (!owner && !members.readOnly(organizationId, reader)) throw ForbiddenOperationException("owner or read-only role required")
     }
 }

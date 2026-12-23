@@ -27,6 +27,10 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.reactive.server.WebTestClient
 import org.springframework.util.LinkedMultiValueMap
 import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.audit.application.AlertService
+import org.stuvvion.stuvpayments.availability.adapter.R2dbcUptimeRepository
+import org.stuvvion.stuvpayments.availability.application.AvailabilityService
+import org.stuvvion.stuvpayments.availability.domain.Span
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
 import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
 import org.stuvvion.stuvpayments.shared.application.MailSender
@@ -48,6 +52,7 @@ class ReminderFlowIT {
     @Autowired lateinit var accounts: NuveiAccountsApi
     @Autowired lateinit var sender: MailSender
     @Autowired lateinit var tx: TransactionRunner
+    @Autowired lateinit var alerts: AlertService
     private val org: UUID = UUID.randomUUID()
     private lateinit var http: WebTestClient
 
@@ -168,6 +173,32 @@ class ReminderFlowIT {
         client().post().uri("/api/v1/obligations/$id/cancel").exchange().expectStatus().isOk
         assertEquals(1, client().post().uri("/api/v1/personal-data/erasures").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"identifier":"leo@otro.ec"}""").exchange().expectStatus().isOk.json()["erased"].intValue())
         assertTrue(client().get().uri("/api/v1/obligations/$id/claims").exchange().json().toString().let { "Leo" !in it && "0991234567" !in it && "ventanilla" !in it })
+    }
+
+    @Test fun `unusual activity is reported once, by email too, and again if it doubles`() {
+        client().put().uri("/api/v1/alert-settings").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"email":"no es un correo"}""").exchange().expectStatus().isBadRequest
+        client().put().uri("/api/v1/alert-settings").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"email":"jefa@andes.ec"}""").exchange().expectStatus().isOk
+        fun deny(times: Int) = repeat(times) { client("MEMBER").put().uri("/api/v1/alert-settings").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"email":""}""").exchange().expectStatus().isForbidden }
+        fun scan() = runBlocking { alerts.scan() }
+        fun list() = client().get().uri("/api/v1/alerts").exchange().expectStatus().isOk.json()
+        deny(9); scan(); assertEquals(0, list().size())
+        deny(1); scan(); scan()
+        val alert = list().single(); assertEquals("DENIED ana@andes.ec 10", "${alert["kind"].stringValue()} ${alert["who"].stringValue()} ${alert["count"].intValue()}")
+        assertEquals("jefa@andes.ec", mails.single().second["to"][0].stringValue()); assertTrue("intentó 10 veces" in mails.single().second["text"].stringValue())
+
+        fun review(role: String) = client(role).post().uri("/api/v1/alerts/${alert["id"].stringValue()}/review").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"note":"Era una prueba"}""").exchange()
+        client("MEMBER").get().uri("/api/v1/alerts").exchange().expectStatus().isForbidden; review("MEMBER").expectStatus().isForbidden // van 12
+        review("OWNER").expectStatus().isNoContent; review("OWNER").expectStatus().isEqualTo(409)
+        deny(7); scan(); assertTrue(!list().single()["reviewedAt"].isNull); assertEquals(1, mails.size) // 19: menos del doble
+        deny(5); scan(); assertTrue(list().single()["reviewedAt"].isNull); assertEquals(2, mails.map { it.first }.distinct().size)
+    }
+
+    @Test fun `heartbeats join into one period until there is a gap`() {
+        val repo = R2dbcUptimeRepository(db); val t = Instant.parse("2001-01-01T00:00:00Z")
+        runBlocking { for (s in listOf(0L, 15, 60, 200, 230)) AvailabilityService(repo, Clock.fixed(t.plusSeconds(s), ZoneOffset.UTC)).beat() }
+        assertEquals(listOf(Span(t, t.plusSeconds(60)), Span(t.plusSeconds(200), t.plusSeconds(230))), runBlocking { repo.periods() }.filter { it.from < t.plusSeconds(999) })
+        val now = client("MEMBER").get().uri("/api/v1/availability?months=1").exchange().expectStatus().isOk.json().single()
+        assertTrue(now["month"].stringValue().matches(Regex("\\d{4}-\\d{2}")) && now["percent"].isNumber)
     }
 
     companion object {
