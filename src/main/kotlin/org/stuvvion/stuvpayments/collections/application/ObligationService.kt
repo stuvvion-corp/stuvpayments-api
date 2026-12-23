@@ -65,6 +65,8 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     suspend fun list(organizationId: UUID, status: ObligationStatus?, before: UUID?, limit: Int): List<Obligation> =
         repo.obligations(organizationId, status, before?.let { repo.obligation(organizationId, it) ?: throw InvalidInputException("unknown cursor") }, limit.coerceIn(1, 200))
 
+    suspend fun byReference(organizationId: UUID, reference: String): Obligation? = repo.obligationByReference(organizationId, reference.trim())
+
     /** El enlace de Nuvei puede seguir abierto unos minutos: un pago que llegue después queda como pago por devolver. */
     suspend fun cancel(organizationId: UUID, id: UUID): Obligation = tx.inTransaction {
         repo.obligation(organizationId, id) ?: throw NotFoundException("obligation")

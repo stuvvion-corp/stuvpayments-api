@@ -4,7 +4,9 @@ import io.r2dbc.spi.Readable
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.UUID
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.toList
 import org.springframework.r2dbc.core.DatabaseClient
 import org.springframework.r2dbc.core.awaitOne
@@ -34,6 +36,9 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
 
     override suspend fun obligation(organizationId: UUID, id: UUID): Obligation? =
         db.sql("SELECT * FROM obligation WHERE org_id = :org AND id = :id").bind("org", organizationId).bind("id", id).map { r, _ -> r.obligation() }.awaitOneOrNull()
+
+    override suspend fun obligationByReference(organizationId: UUID, reference: String): Obligation? =
+        db.sql("SELECT * FROM obligation WHERE org_id = :org AND reference = :ref").bind("org", organizationId).bind("ref", reference).map { r, _ -> r.obligation() }.awaitOneOrNull()
 
     override suspend fun obligationByToken(token: String): Obligation? =
         db.sql("SELECT * FROM obligation WHERE public_token = :token").bind("token", token).map { r, _ -> r.obligation() }.awaitOneOrNull()
@@ -149,14 +154,22 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
 
     override suspend fun insertPayment(p: Payment) {
         db.sql(
-            """INSERT INTO payment (id, org_id, obligation_id, link_id, provider_tx, authorization_code, amount_cents, excess, status, approved_at)
-               VALUES (:id, :org, :obligation, :link, :tx, :code, :amount, :excess, :status, :at)""",
-        ).bind("id", p.id).bind("org", p.organizationId).bind("obligation", p.obligationId).bind("link", p.linkId).bind("tx", p.providerTx).bindOrNull("code", p.authorizationCode)
-            .bind("amount", p.amountCents).bind("excess", p.excess).bind("status", p.status.name).bind("at", p.approvedAt.utc()).fetch().awaitRowsUpdated()
+            """INSERT INTO payment (id, org_id, obligation_id, link_id, provider_tx, authorization_code, amount_cents, excess, status, approved_at, settled_at, net_cents, business_date, channel, recorded_by)
+               VALUES (:id, :org, :obligation, :link, :tx, :code, :amount, :excess, :status, :at, :settled, :net, :day, :channel, :by)""",
+        ).bind("id", p.id).bind("org", p.organizationId).bind("obligation", p.obligationId).bindOrNull("link", p.linkId).bind("tx", p.providerTx).bindOrNull("code", p.authorizationCode)
+            .bind("amount", p.amountCents).bind("excess", p.excess).bind("status", p.status.name).bind("at", p.approvedAt.utc())
+            .bindOrNull("settled", p.settledAt?.utc()).bindOrNull("net", p.netCents).bind("day", p.businessDate).bind("channel", p.channel.name).bindOrNull("by", p.recordedBy).fetch().awaitRowsUpdated()
     }
 
-    override suspend fun reversePayment(id: UUID, at: Instant) {
-        db.sql("UPDATE payment SET status = 'REVERSED', reversed_at = :at WHERE id = :id").bind("at", at.utc()).bind("id", id).fetch().awaitRowsUpdated()
+    override suspend fun payment(organizationId: UUID, id: UUID): Payment? =
+        db.sql("SELECT * FROM payment WHERE org_id = :org AND id = :id").bind("org", organizationId).bind("id", id).map { r, _ -> r.payment() }.awaitOneOrNull()
+
+    override suspend fun setRefundRequested(id: UUID, at: Instant?) {
+        db.sql("UPDATE payment SET refund_requested_at = :at WHERE id = :id").bindOrNull("at", at?.utc()).bind("id", id).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun reversePayment(id: UUID, at: Instant, businessDate: LocalDate) {
+        db.sql("UPDATE payment SET status = 'REVERSED', reversed_at = :at, reversed_business_date = :day WHERE id = :id").bind("at", at.utc()).bind("day", businessDate).bind("id", id).fetch().awaitRowsUpdated()
     }
 
     override suspend fun settlePayment(id: UUID, netCents: Long, at: Instant) {
@@ -186,6 +199,43 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
         db.sql("SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(:key, 0))").bind("key", "$organizationId:$providerTx").map { _, _ -> true }.awaitOneOrNull()
     }
 
+    override suspend fun calendar(organizationId: UUID): CollectionCalendar? =
+        db.sql("SELECT * FROM collection_calendar WHERE org_id = :org").bind("org", organizationId).map { r, _ ->
+            CollectionCalendar(r.get("cutoff", LocalTime::class.java), r.bool("skip_weekends"), r.text("holidays").split(',').filter { it.isNotEmpty() }.map(LocalDate::parse).toSet())
+        }.awaitOneOrNull()
+
+    override suspend fun saveCalendar(organizationId: UUID, calendar: CollectionCalendar, by: String, at: Instant) {
+        db.sql(
+            """INSERT INTO collection_calendar (org_id, cutoff, skip_weekends, holidays, updated_by, updated_at) VALUES (:org, :cutoff, :weekends, :holidays, :by, :at)
+               ON CONFLICT (org_id) DO UPDATE SET cutoff = excluded.cutoff, skip_weekends = excluded.skip_weekends, holidays = excluded.holidays, updated_by = excluded.updated_by, updated_at = excluded.updated_at""",
+        ).bind("org", organizationId).bindOrNull("cutoff", calendar.cutoff).bind("weekends", calendar.skipWeekends).bind("holidays", calendar.holidays.sorted().joinToString(","))
+            .bind("by", by).bind("at", at.utc()).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun dailyCloses(organizationId: UUID, from: LocalDate, to: LocalDate): List<DailyClose> = db.sql(
+        """SELECT day, channel, sum(n)::bigint AS n, sum(gross)::bigint AS gross, sum(refunds)::bigint AS refunds, sum(refunded)::bigint AS refunded, sum(settled)::bigint AS settled, sum(net)::bigint AS net FROM (
+             SELECT business_date AS day, channel, count(*) AS n, sum(amount_cents) AS gross, 0 AS refunds, 0 AS refunded, count(settled_at) AS settled, coalesce(sum(net_cents), 0) AS net
+               FROM payment WHERE org_id = :org AND business_date BETWEEN :from AND :to GROUP BY 1, 2
+             UNION ALL
+             SELECT reversed_business_date, channel, 0, 0, count(*), sum(amount_cents), 0, 0
+               FROM payment WHERE org_id = :org AND reversed_business_date BETWEEN :from AND :to GROUP BY 1, 2) x
+           GROUP BY day, channel ORDER BY day DESC, channel""",
+    ).bind("org", organizationId).bind("from", from).bind("to", to).map { r, _ ->
+        DailyClose(r.get("day", LocalDate::class.java)!!, PaymentChannel.valueOf(r.text("channel")), r.long("n"), r.long("gross"), r.long("refunds"), r.long("refunded"), r.long("settled"), r.long("net"))
+    }.flow().toList()
+
+    override fun paymentReport(organizationId: UUID, from: LocalDate, to: LocalDate): Flow<PaymentReportRow> = db.sql(
+        """SELECT o.id AS o_id, o.reference, o.public_token, o.payer_name, o.payer_email, o.concept, o.vat_percent, o.due_date, o.status AS o_status, o.created_at, o.updated_at, p.*
+             FROM payment p JOIN obligation o ON o.id = p.obligation_id
+            WHERE p.org_id = :org AND (p.business_date BETWEEN :from AND :to OR p.reversed_business_date BETWEEN :from AND :to) ORDER BY p.business_date, p.approved_at, p.id""",
+    ).bind("org", organizationId).bind("from", from).bind("to", to).map { r, _ ->
+        val o = Obligation(
+            r.uuid("o_id"), organizationId, r.text("reference"), r.text("public_token"), r.text("payer_name"), r.text("payer_email"), r.text("concept"), r.long("amount_cents"),
+            r.get("vat_percent", BigDecimal::class.java)!!, r.get("due_date", LocalDate::class.java), ObligationStatus.valueOf(r.text("o_status")), r.instant("created_at"), r.instant("updated_at"),
+        )
+        PaymentReportRow(r.payment(), o, r.get("reversed_business_date", LocalDate::class.java))
+    }.flow()
+
     private fun Readable.obligation() = Obligation(
         uuid("id"), uuid("org_id"), text("reference"), text("public_token"), text("payer_name"), text("payer_email"), text("concept"), long("amount_cents"),
         get("vat_percent", BigDecimal::class.java)!!, get("due_date", LocalDate::class.java), ObligationStatus.valueOf(text("status")), instant("created_at"), instant("updated_at"),
@@ -199,8 +249,9 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
     private fun Readable.link() = PaymentLink(uuid("id"), uuid("org_id"), uuid("obligation_id"), textOrNull("url"), text("status") == "OPEN", instant("created_at"), instant("expires_at"))
 
     private fun Readable.payment() = Payment(
-        uuid("id"), uuid("org_id"), uuid("obligation_id"), uuid("link_id"), text("provider_tx"), textOrNull("authorization_code"), long("amount_cents"), bool("excess"),
+        uuid("id"), uuid("org_id"), uuid("obligation_id"), get("link_id", UUID::class.java), text("provider_tx"), textOrNull("authorization_code"), long("amount_cents"), bool("excess"),
         PaymentStatus.valueOf(text("status")), instant("approved_at"), instantOrNull("reversed_at"), instantOrNull("settled_at"), longOrNull("net_cents"),
+        get("business_date", LocalDate::class.java)!!, PaymentChannel.valueOf(text("channel")), textOrNull("recorded_by"), instantOrNull("refund_requested_at"),
     )
 
     private companion object {

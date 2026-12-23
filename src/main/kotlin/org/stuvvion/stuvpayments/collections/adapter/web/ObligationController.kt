@@ -18,12 +18,14 @@ import org.springframework.web.bind.annotation.RestController
 import org.stuvvion.stuvpayments.collections.application.NewObligation
 import org.stuvvion.stuvpayments.collections.application.ObligationService
 import org.stuvvion.stuvpayments.collections.application.PaymentLinkService
+import org.stuvvion.stuvpayments.collections.application.PaymentService
 import org.stuvvion.stuvpayments.collections.domain.CollectionSummary
 import org.stuvvion.stuvpayments.collections.domain.Incident
 import org.stuvvion.stuvpayments.collections.domain.IncidentKind
 import org.stuvvion.stuvpayments.collections.domain.Obligation
 import org.stuvvion.stuvpayments.collections.domain.ObligationStatus
 import org.stuvvion.stuvpayments.collections.domain.Payment
+import org.stuvvion.stuvpayments.collections.domain.PaymentChannel
 import org.stuvvion.stuvpayments.collections.domain.PaymentStatus
 import org.stuvvion.stuvpayments.shared.adapter.organizationId
 import org.stuvvion.stuvpayments.shared.adapter.owner
@@ -41,7 +43,11 @@ data class ObligationResponse(
 data class PaymentResponse(
     val id: UUID, val obligationId: UUID, val providerTransaction: String, val authorizationCode: String?, val amountCents: Long, val excess: Boolean, val status: PaymentStatus,
     val approvedAt: Instant, val reversedAt: Instant?, val settledAt: Instant?, val netCents: Long?,
+    val businessDate: LocalDate, val channel: PaymentChannel, val recordedBy: String?, val refundRequestedAt: Instant?,
 )
+
+/** [amountCents] debe ser el total de la deuda. [receipt]: número de recibo o de transferencia. */
+class DirectPaymentRequest(val channel: PaymentChannel, val amountCents: Long, val receipt: String?)
 
 data class ObligationDetailResponse(val obligation: ObligationResponse, val payments: List<PaymentResponse>)
 
@@ -54,7 +60,7 @@ class ResolutionRequest(val resolution: String)
 
 @RestController
 @RequestMapping("/api/v1")
-class ObligationController(private val obligations: ObligationService, private val links: PaymentLinkService) {
+class ObligationController(private val obligations: ObligationService, private val links: PaymentLinkService, private val payments: PaymentService) {
 
     @GetMapping("/summary")
     suspend fun summary(auth: Authentication): CollectionSummary = obligations.summary(auth.organizationId())
@@ -65,11 +71,12 @@ class ObligationController(private val obligations: ObligationService, private v
     suspend fun create(auth: Authentication, @RequestHeader("Idempotency-Key") key: String, @RequestBody b: ObligationRequest): ObligationResponse =
         obligations.create(auth.organizationId(), key, NewObligation(b.reference, b.payerName, b.payerEmail, b.concept, b.amountCents, b.vatPercent, b.dueDate)).view()
 
-    /** De la más reciente a la más antigua. [before]: id de la última fila recibida. */
+    /** De la más reciente a la más antigua. [before]: id de la última fila recibida. Con [reference] busca solo esa. */
     @GetMapping("/obligations")
     suspend fun list(
         auth: Authentication, @RequestParam(required = false) status: ObligationStatus?, @RequestParam(required = false) before: UUID?, @RequestParam(defaultValue = "50") limit: Int,
-    ): List<ObligationResponse> = obligations.list(auth.organizationId(), status, before, limit).map { it.view() }
+        @RequestParam(required = false) reference: String?,
+    ): List<ObligationResponse> = if (reference != null) listOfNotNull(obligations.byReference(auth.organizationId(), reference)?.view()) else obligations.list(auth.organizationId(), status, before, limit).map { it.view() }
 
     @GetMapping("/obligations/{id}")
     suspend fun detail(auth: Authentication, @PathVariable id: UUID): ObligationDetailResponse =
@@ -77,6 +84,16 @@ class ObligationController(private val obligations: ObligationService, private v
 
     @PostMapping("/obligations/{id}/cancel")
     suspend fun cancel(auth: Authentication, @PathVariable id: UUID): ObligationResponse = obligations.cancel(auth.owner(), id).view()
+
+    /** Registra un cobro en efectivo, por transferencia u otro medio propio. */
+    @PostMapping("/obligations/{id}/payments")
+    @ResponseStatus(HttpStatus.CREATED)
+    suspend fun recordPayment(auth: Authentication, @PathVariable id: UUID, @RequestBody b: DirectPaymentRequest): PaymentResponse =
+        payments.recordDirect(auth.organizationId(), id, b.channel, b.amountCents, b.receipt, auth.name).view()
+
+    /** Devuelve el pago completo. Si sigue `APPROVED`, Nuvei lo confirmará después con un aviso. */
+    @PostMapping("/payments/{id}/refund")
+    suspend fun refund(auth: Authentication, @PathVariable id: UUID): PaymentResponse = payments.refund(auth.owner(), id).view()
 
     /** Pagos aprobados que Nuvei todavía no ha abonado, del más antiguo al más reciente. */
     @GetMapping("/payments/unsettled")
@@ -93,6 +110,6 @@ class ObligationController(private val obligations: ObligationService, private v
 
     private fun Obligation.view() =
         ObligationResponse(id, reference, payerName, payerEmail, concept, amountCents, vatPercent, dueDate, status, links.pageUrl(this), createdAt, updatedAt)
-    private fun Payment.view() = PaymentResponse(id, obligationId, providerTx, authorizationCode, amountCents, excess, status, approvedAt, reversedAt, settledAt, netCents)
+    private fun Payment.view() = PaymentResponse(id, obligationId, providerTx, authorizationCode, amountCents, excess, status, approvedAt, reversedAt, settledAt, netCents, businessDate, channel, recordedBy, refundRequestedAt)
     private fun Incident.view() = IncidentResponse(id, kind, providerTx, obligationId, detail, createdAt, resolvedAt, resolvedBy, resolution)
 }

@@ -13,6 +13,8 @@ import org.springframework.web.util.HtmlUtils
 import org.stuvvion.stuvpayments.collections.application.PayerView
 import org.stuvvion.stuvpayments.collections.application.PaymentLinkService
 import org.stuvvion.stuvpayments.collections.domain.ObligationStatus
+import org.stuvvion.stuvpayments.collections.domain.Payment
+import org.stuvvion.stuvpayments.shared.domain.EcuadorTime
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.Money
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
@@ -50,7 +52,7 @@ class PayerPageController(private val links: PaymentLinkService) {
         val state = when (o.status) {
             ObligationStatus.PENDING -> """<form method="post"><button>Pagar con tarjeta</button></form>
                 <p class="note">Pagas en la página segura de Nuvei. Si ya pagaste, la confirmación puede tardar unos minutos: no pagues de nuevo.</p>"""
-            ObligationStatus.PAID -> """<p class="state">Pago recibido. Gracias.</p>"""
+            ObligationStatus.PAID -> """<p class="state">Pago recibido. Gracias.</p>${v.payment?.let(::proof).orEmpty()}"""
             ObligationStatus.CANCELLED -> """<p class="state">Este cobro fue anulado. No tienes que pagarlo.</p>"""
             ObligationStatus.REFUNDED -> """<p class="state">Este pago fue devuelto.</p>"""
         }
@@ -59,6 +61,10 @@ class PayerPageController(private val links: PaymentLinkService) {
             <dl><dt>Concepto</dt><dd>${o.concept.esc()}</dd><dt>Referencia</dt><dd>${o.reference.esc()}</dd>$due</dl>
             ${warning?.let { """<p class="warning" role="alert">${it.esc()}</p>""" }.orEmpty()}$state""")
     }
+
+    /** Datos para que quien pagó guarde o imprima su comprobante desde el navegador. */
+    private fun proof(p: Payment) = """<dl><dt>Fecha</dt><dd>${EcuadorTime.local(p.approvedAt).format(DATE_TIME)}</dd><dt>Transacción</dt><dd>${p.providerTx.esc()}</dd>
+        ${p.authorizationCode?.let { "<dt>Autorización o recibo</dt><dd>${it.esc()}</dd>" }.orEmpty()}<dt>Recargo por pagar aquí</dt><dd>US$ 0.00</dd></dl><p class="note">Este comprobante no es una factura.</p>"""
 
     private fun layout(title: String, body: String) = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title.esc()}</title><style>
@@ -73,5 +79,5 @@ button{width:100%;padding:.9rem;border:0;border-radius:.6rem;background:#16181d;
         .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https:; frame-ancestors 'none'; base-uri 'none'").body(body)
 
     private fun String.esc() = HtmlUtils.htmlEscape(this, "UTF-8")
-    private companion object { val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy") }
+    private companion object { val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy"); val DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm") }
 }

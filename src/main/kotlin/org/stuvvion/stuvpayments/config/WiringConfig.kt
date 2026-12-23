@@ -13,7 +13,9 @@ import org.springframework.transaction.reactive.TransactionalOperator
 import org.springframework.web.reactive.function.client.WebClient
 import org.stuvvion.stuvpayments.access.adapter.AccessScheduleFilter
 import org.stuvvion.stuvpayments.access.adapter.R2dbcAccessRepository
+import org.stuvvion.stuvpayments.access.adapter.R2dbcApiKeyRepository
 import org.stuvvion.stuvpayments.access.application.AccessService
+import org.stuvvion.stuvpayments.access.application.ApiKeyService
 import org.stuvvion.stuvpayments.accounts.adapter.AesGcmSecretCipher
 import org.stuvvion.stuvpayments.accounts.adapter.R2dbcNuveiAccountRepository
 import org.stuvvion.stuvpayments.accounts.application.NuveiAccountService
@@ -24,7 +26,11 @@ import org.stuvvion.stuvpayments.ai.application.TextModel
 import org.stuvvion.stuvpayments.ai.application.TokenService
 import org.stuvvion.stuvpayments.ai.application.TokenShop
 import org.stuvvion.stuvpayments.ai.domain.TokenPackage
+import org.stuvvion.stuvpayments.audit.adapter.AuditFilter
+import org.stuvvion.stuvpayments.audit.adapter.R2dbcAuditRepository
+import org.stuvvion.stuvpayments.audit.application.AuditService
 import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiGateway
+import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiUrls
 import org.stuvvion.stuvpayments.collections.adapter.persistence.R2dbcCollectionRepository
 import org.stuvvion.stuvpayments.collections.application.LinkGateway
 import org.stuvvion.stuvpayments.collections.application.NoticeVerifier
@@ -32,6 +38,8 @@ import org.stuvvion.stuvpayments.collections.application.ObligationService
 import org.stuvvion.stuvpayments.collections.application.PaymentLinkService
 import org.stuvvion.stuvpayments.collections.application.PaymentService
 import org.stuvvion.stuvpayments.collections.application.ReceivablesFacade
+import org.stuvvion.stuvpayments.collections.application.RefundGateway
+import org.stuvvion.stuvpayments.collections.application.ReportService
 import org.stuvvion.stuvpayments.ledger.adapter.R2dbcLedgerRepository
 import org.stuvvion.stuvpayments.ledger.application.LedgerService
 import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
@@ -56,14 +64,19 @@ class WiringConfig {
     @Bean fun nuveiAccountService(db: DatabaseClient, clock: Clock, @Value("\${stuvpayments.credentials-key}") key: String) =
         NuveiAccountService(R2dbcNuveiAccountRepository(db), AesGcmSecretCipher(key), clock)
 
-    /** Reactor Netty reenvía por su cuenta una petición si la conexión se corta: aquí crearía un segundo enlace. */
-    @Bean fun nuveiGateway(builder: WebClient.Builder, clock: Clock, @Value("\${stuvpayments.nuvei.test-url}") test: String, @Value("\${stuvpayments.nuvei.live-url}") live: String) =
-        NuveiGateway(builder.clone().clientConnector(ReactorClientHttpConnector(HttpClient.create().disableRetry(true))).build(), test, live, clock)
+    /** Reactor Netty reenvía por su cuenta una petición si la conexión se corta: aquí crearía un segundo enlace o repetiría un reembolso. */
+    @Bean fun nuveiGateway(
+        builder: WebClient.Builder, clock: Clock, @Value("\${stuvpayments.nuvei.test-url}") test: String, @Value("\${stuvpayments.nuvei.live-url}") live: String,
+        @Value("\${stuvpayments.nuvei.refund-test-url}") refundTest: String, @Value("\${stuvpayments.nuvei.refund-live-url}") refundLive: String,
+    ) = NuveiGateway(builder.clone().clientConnector(ReactorClientHttpConnector(HttpClient.create().disableRetry(true))).build(), NuveiUrls(test, refundTest), NuveiUrls(live, refundLive), clock)
 
     @Bean fun ledgerService(db: DatabaseClient) = LedgerService(R2dbcLedgerRepository(db))
     @Bean fun obligationService(db: DatabaseClient, ledger: LedgerService, tx: TransactionRunner, clock: Clock) = ObligationService(R2dbcCollectionRepository(db), ledger, tx, clock)
 
     @Bean fun accessService(db: DatabaseClient, clock: Clock) = AccessService(R2dbcAccessRepository(db), clock)
+    @Bean fun apiKeyService(db: DatabaseClient, clock: Clock) = ApiKeyService(R2dbcApiKeyRepository(db), clock)
+    @Bean fun auditService(db: DatabaseClient, access: AccessService, clock: Clock) = AuditService(R2dbcAuditRepository(db), access, clock)
+    @Bean fun auditFilter(audit: AuditService) = AuditFilter(audit)
     @Bean fun accessScheduleFilter(access: AccessService) = AccessScheduleFilter(access)
     @Bean fun signatureService(db: DatabaseClient, obligations: ObligationService, clock: Clock) = SignatureService(R2dbcSignatureRepository(db), obligations, clock)
 
@@ -71,9 +84,10 @@ class WiringConfig {
         db: DatabaseClient, accounts: NuveiAccountService, gateway: LinkGateway, tx: TransactionRunner, clock: Clock, @Value("\${stuvpayments.public-url}") publicUrl: String,
     ) = PaymentLinkService(R2dbcCollectionRepository(db), accounts, gateway, tx, clock, publicUrl)
 
-    @Bean fun paymentService(db: DatabaseClient, accounts: NuveiAccountService, verifier: NoticeVerifier, ledger: LedgerService, tx: TransactionRunner, clock: Clock, tokens: TokenService) =
-        PaymentService(R2dbcCollectionRepository(db), accounts, verifier, ledger, tx, clock, tokens)
+    @Bean fun paymentService(db: DatabaseClient, accounts: NuveiAccountService, verifier: NoticeVerifier, ledger: LedgerService, tx: TransactionRunner, clock: Clock, tokens: TokenService, refunds: RefundGateway) =
+        PaymentService(R2dbcCollectionRepository(db), accounts, verifier, ledger, tx, clock, tokens, refunds)
 
+    @Bean fun reportService(db: DatabaseClient, clock: Clock) = ReportService(R2dbcCollectionRepository(db), clock)
     @Bean fun settlementService(db: DatabaseClient, payments: PaymentService, tx: TransactionRunner, clock: Clock) = SettlementService(R2dbcSettlementRepository(db), payments, tx, clock)
 
     @Bean fun receivablesFacade(db: DatabaseClient, obligations: ObligationService, links: PaymentLinkService) = ReceivablesFacade(R2dbcCollectionRepository(db), obligations, links)

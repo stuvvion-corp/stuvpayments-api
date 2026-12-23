@@ -7,13 +7,15 @@ import java.util.UUID
 import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
 import org.stuvvion.stuvpayments.collections.domain.Obligation
 import org.stuvvion.stuvpayments.collections.domain.ObligationStatus
+import org.stuvvion.stuvpayments.collections.domain.Payment
 import org.stuvvion.stuvpayments.collections.domain.PaymentLink
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 import org.stuvvion.stuvpayments.shared.domain.ProviderException
 
-class PayerView(val obligation: Obligation, val merchant: String)
+/** [payment]: el que cubrió la deuda, si está pagada. */
+class PayerView(val obligation: Obligation, val merchant: String, val payment: Payment?)
 
 /**
  * La página de pago es estable y se puede enviar por correo o WhatsApp; el enlace de Nuvei caduca y se pide al pulsar "Pagar".
@@ -29,7 +31,8 @@ class PaymentLinkService(
 
     suspend fun view(token: String): PayerView {
         val o = repo.obligationByToken(token) ?: throw NotFoundException("obligation")
-        return PayerView(o, accounts.displayName(o.organizationId).orEmpty())
+        val payment = if (o.status == ObligationStatus.PAID) repo.payments(o.id).firstOrNull { !it.excess } else null
+        return PayerView(o, accounts.displayName(o.organizationId).orEmpty(), payment)
     }
 
     /** Dirección de Nuvei donde se paga. */

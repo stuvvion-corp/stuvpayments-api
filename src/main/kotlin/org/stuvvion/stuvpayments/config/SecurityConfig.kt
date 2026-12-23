@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity
+import org.springframework.security.config.web.server.SecurityWebFiltersOrder
 import org.springframework.security.config.web.server.ServerHttpSecurity
 import org.springframework.security.core.userdetails.MapReactiveUserDetailsService
 import org.springframework.security.core.userdetails.User
@@ -25,10 +26,12 @@ import org.springframework.security.web.server.util.matcher.ServerWebExchangeMat
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.reactive.CorsConfigurationSource
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource
+import org.stuvvion.stuvpayments.access.adapter.ApiKeyFilter
+import org.stuvvion.stuvpayments.access.application.ApiKeyService
 
 /**
  * Dos cadenas además de la de métricas:
- *  - rutas /api → JWT de cliente emitido por Management; se valida con su JWKS (sin secreto compartido).
+ *  - rutas /api → JWT de cliente emitido por Management (se valida con su JWKS, sin secreto compartido) o clave de API de la organización.
  *  - resto     → solo salud, página de pago y avisos firmados de Nuvei; todo lo demás denegado.
  */
 @Configuration
@@ -51,7 +54,7 @@ class SecurityConfig {
     }
 
     @Bean @Order(1)
-    fun apiChain(http: ServerHttpSecurity, decoder: ReactiveJwtDecoder, @Value("\${stuvpayments.cors.allowed-origins:}") origins: List<String>): SecurityWebFilterChain {
+    fun apiChain(http: ServerHttpSecurity, decoder: ReactiveJwtDecoder, keys: ApiKeyService, @Value("\${stuvpayments.cors.allowed-origins:}") origins: List<String>): SecurityWebFilterChain {
         // Para la web del panel, que se sirve desde otro origen. Sin cookies: solo Bearer.
         val cors = CorsConfiguration().apply {
             allowedOrigins = origins.filter { it.isNotBlank() }
@@ -63,6 +66,7 @@ class SecurityConfig {
         return http.securityMatcher(ServerWebExchangeMatchers.pathMatchers("/api/**"))
             .csrf { it.disable() }.formLogin { it.disable() }.httpBasic { it.disable() }.logout { it.disable() }
             .cors { it.configurationSource(source) }
+            .addFilterBefore(ApiKeyFilter(keys), SecurityWebFiltersOrder.AUTHENTICATION)
             .oauth2ResourceServer { rs -> rs.jwt { it.jwtDecoder(decoder) } }
             .authorizeExchange { it.pathMatchers(HttpMethod.OPTIONS).permitAll().anyExchange().authenticated() }.build()
     }

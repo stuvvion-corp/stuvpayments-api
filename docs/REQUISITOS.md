@@ -15,7 +15,12 @@ Actualizado el 23 de diciembre de 2026.
 | Inteligencia artificial | Hecho: tokens prepagados, preguntas sobre cobros, recordatorios y explicación de diferencias. Falta probarla con el modelo real y definir los precios |
 | Recordatorios automáticos por correo | Hecho. Falta probar con el correo real |
 | Cobro real con Nuvei | Pendiente: nunca se ha ejecutado contra Nuvei, ni en pruebas |
-| Reembolsos desde la app, facturación | Pendientes |
+| Reembolsos | Hecho, solo del total. Falta probarlo con Nuvei |
+| Pagos en caja (efectivo, transferencia) | Hecho |
+| Bitácora con usuario, hora e IP, y personas de solo lectura | Hecho |
+| Cierre diario con hora de corte, y reportes descargables | Hecho |
+| API para que una entidad consulte deudas y registre pagos | Hecho. Falta avisarle automáticamente cuando se paga |
+| Facturación electrónica del cobro | Pendiente |
 
 ## Decisiones
 

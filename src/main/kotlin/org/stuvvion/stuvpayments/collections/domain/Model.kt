@@ -19,10 +19,14 @@ data class PaymentLink(val id: UUID, val organizationId: UUID, val obligationId:
 
 enum class PaymentStatus { APPROVED, REVERSED }
 
-/** Transacción aprobada por Nuvei. [excess]: no cubre una obligación pendiente y hay que devolverla. */
+/** CARD pasa por Nuvei. Los demás los cobra el cliente por su cuenta y aquí solo se registran. */
+enum class PaymentChannel { CARD, CASH, TRANSFER, OTHER }
+
+/** Pago aprobado por Nuvei o registrado por el cliente. [businessDate]: día contable. [recordedBy]: quién lo registró, si no fue Nuvei. [excess]: no cubre una obligación pendiente y hay que devolverla. */
 data class Payment(
-    val id: UUID, val organizationId: UUID, val obligationId: UUID, val linkId: UUID, val providerTx: String, val authorizationCode: String?, val amountCents: Long,
+    val id: UUID, val organizationId: UUID, val obligationId: UUID, val linkId: UUID?, val providerTx: String, val authorizationCode: String?, val amountCents: Long,
     val excess: Boolean, val status: PaymentStatus, val approvedAt: Instant, val reversedAt: Instant?, val settledAt: Instant?, val netCents: Long?,
+    val businessDate: LocalDate, val channel: PaymentChannel = PaymentChannel.CARD, val recordedBy: String? = null, val refundRequestedAt: Instant? = null,
 )
 
 /** Totales para la pantalla de inicio, calculados en la base: la app no descarga las filas para sumarlas. */

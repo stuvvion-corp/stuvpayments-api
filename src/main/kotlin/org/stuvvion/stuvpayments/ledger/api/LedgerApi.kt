@@ -8,6 +8,7 @@ enum class LedgerAccount {
     /** Ingresos por cobrar del cliente. */ CLIENT_INCOME,
     /** Lo que Nuvei debe abonar al cliente. */ PROVIDER_RECEIVABLE,
     /** Lo abonado en el banco del cliente. */ CLIENT_BANK,
+    /** Lo que el cliente cobró por su cuenta: efectivo, transferencia u otro medio. */ CLIENT_DIRECT,
     /** Comisiones y retenciones descontadas del abono. */ PROVIDER_DEDUCTIONS,
     /** Devoluciones al pagador. */ REFUNDS,
     /** Dinero recibido de más, por devolver al pagador. */ PAYER_CREDIT,

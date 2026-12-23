@@ -4,6 +4,7 @@ import java.util.UUID
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.HttpStatusCode
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.bind.support.WebExchangeBindException
 import org.springframework.web.server.ResponseStatusException
+import org.springframework.web.server.ServerWebExchange
 import org.stuvvion.stuvpayments.shared.domain.AiUnavailableException
 import org.stuvvion.stuvpayments.shared.domain.CollectException
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
@@ -19,6 +21,7 @@ import org.stuvvion.stuvpayments.shared.domain.InsufficientTokensException
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 import org.stuvvion.stuvpayments.shared.domain.ProviderException
+import reactor.core.publisher.Mono
 
 data class ErrorResponse(val code: String, val message: String)
 
@@ -53,9 +56,9 @@ class ApiExceptionHandler {
     }
 }
 
-/** Organización de la petición: siempre del token de Management, nunca del cuerpo ni de la URL. */
+/** Organización de la petición: siempre del token de Management o de la clave de API, nunca del cuerpo ni de la URL. */
 fun Authentication.organizationId(): UUID =
-    (this as? JwtAuthenticationToken)?.token?.getClaimAsString("org_id")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+    (this as? ApiKeyAuthentication)?.organizationId ?: (this as? JwtAuthenticationToken)?.token?.getClaimAsString("org_id")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         ?: throw ForbiddenOperationException("token has no organization")
 
 /** Correo del usuario, si el token lo trae. */
@@ -68,4 +71,11 @@ fun Authentication.isOwner(): Boolean = (this as? JwtAuthenticationToken)?.token
 fun Authentication.owner(): UUID {
     if (!isOwner()) throw ForbiddenOperationException("owner role required")
     return organizationId()
+}
+
+/** Respuesta de error desde un filtro, donde no llega [ApiExceptionHandler]. */
+fun ServerWebExchange.refuse(status: HttpStatus, code: String, message: String): Mono<Void> {
+    response.statusCode = status
+    response.headers.contentType = MediaType.APPLICATION_JSON
+    return response.writeWith(Mono.just(response.bufferFactory().wrap("""{"code":"$code","message":"$message"}""".toByteArray())))
 }

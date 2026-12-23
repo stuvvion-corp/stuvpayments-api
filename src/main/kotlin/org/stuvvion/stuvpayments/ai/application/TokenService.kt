@@ -78,6 +78,7 @@ class TokenService(private val repo: TokenRepository, private val shop: TokenSho
     private suspend fun finish(call: AiCall, reply: ModelReply?) = tx.inTransaction {
         val used = reply?.let { it.inputTokens + it.outputTokens } ?: 0
         val at = now()
+        repo.lock(call.organizationId) // otra consulta podría leer el saldo antes del cobro y la reserva después de cerrarse
         if (repo.finishCall(call.id, reply, at) && used > 0) repo.insertEntry(call.organizationId, EntryKind.USAGE, call.id, -used, at)
     }
 
