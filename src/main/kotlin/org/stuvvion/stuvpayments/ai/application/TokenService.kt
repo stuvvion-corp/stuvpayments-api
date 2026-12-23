@@ -17,6 +17,7 @@ import org.stuvvion.stuvpayments.ai.domain.TokenPackage
 import org.stuvvion.stuvpayments.ai.domain.TokenPurchase
 import org.stuvvion.stuvpayments.collections.api.ChargeOrder
 import org.stuvvion.stuvpayments.collections.api.IssuedCharge
+import org.stuvvion.stuvpayments.collections.api.PaidReceivable
 import org.stuvvion.stuvpayments.collections.api.ReceivableListener
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
@@ -51,10 +52,10 @@ class TokenService(private val repo: TokenRepository, private val shop: TokenSho
         }
     }
 
-    override suspend fun paid(obligationId: UUID, at: Instant) { repo.purchase(obligationId)?.let { repo.insertEntry(it.organizationId, EntryKind.PURCHASE, obligationId, it.tokens, at) } }
+    override suspend fun paid(payment: PaidReceivable) { repo.purchase(payment.obligationId)?.let { repo.insertEntry(it.organizationId, EntryKind.PURCHASE, payment.obligationId, it.tokens, payment.at) } }
 
     /** Si ya se gastaron, el saldo queda negativo y la próxima compra lo cubre primero. */
-    override suspend fun refunded(obligationId: UUID, at: Instant) { repo.purchase(obligationId)?.let { repo.insertEntry(it.organizationId, EntryKind.REFUND, obligationId, -it.tokens, at) } }
+    override suspend fun refunded(payment: PaidReceivable) { repo.purchase(payment.obligationId)?.let { repo.insertEntry(it.organizationId, EntryKind.REFUND, payment.obligationId, -it.tokens, payment.at) } }
 
     /**
      * Aparta el máximo que la consulta puede gastar, la ejecuta y cobra lo que gastó de verdad. Si falla, no cobra nada.

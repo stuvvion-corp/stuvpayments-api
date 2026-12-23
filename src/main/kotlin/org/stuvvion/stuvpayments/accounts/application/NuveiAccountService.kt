@@ -6,6 +6,7 @@ import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
 import org.stuvvion.stuvpayments.accounts.api.NuveiCredentials
 import org.stuvvion.stuvpayments.accounts.domain.NuveiAccount
 import org.stuvvion.stuvpayments.accounts.domain.NuveiEnvironment
+import org.stuvvion.stuvpayments.shared.application.SecretCipher
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 
 interface NuveiAccountRepository {
@@ -13,12 +14,6 @@ interface NuveiAccountRepository {
     suspend fun findById(id: UUID): NuveiAccount?
     /** Conserva el id existente: está en la URL de avisos que Nuvei tiene registrada. */
     suspend fun save(account: NuveiAccount): NuveiAccount
-}
-
-/** Cifrado con clave externa a la base. [context] ata el valor a su dueño: copiado a otra organización no se descifra. */
-interface SecretCipher {
-    fun encrypt(plain: String, context: String): String
-    fun decrypt(cipher: String, context: String): String
 }
 
 class NuveiAccountInput(val displayName: String, val environment: NuveiEnvironment, val appCode: String, val appKey: String?, val enabled: Boolean)

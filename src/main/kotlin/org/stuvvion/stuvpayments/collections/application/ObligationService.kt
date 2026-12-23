@@ -8,7 +8,9 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
+import org.stuvvion.stuvpayments.collections.api.Buyer
 import org.stuvvion.stuvpayments.collections.api.ObligationsApi
+import org.stuvvion.stuvpayments.collections.domain.BuyerRules
 import org.stuvvion.stuvpayments.collections.domain.CollectionSummary
 import org.stuvvion.stuvpayments.collections.domain.Incident
 import org.stuvvion.stuvpayments.collections.domain.Obligation
@@ -26,6 +28,7 @@ import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 
 data class NewObligation(
     val reference: String, val payerName: String, val payerEmail: String, val concept: String, val amountCents: Long, val vatPercent: BigDecimal, val dueDate: LocalDate?,
+    val buyer: Buyer? = null,
 )
 
 class ObligationDetail(val obligation: Obligation, val payments: List<Payment>)
@@ -45,7 +48,7 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
         val token = ByteArray(24).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
         val created = Obligation(
             UUID.randomUUID(), organizationId, clean.reference, token, clean.payerName, clean.payerEmail, clean.concept, clean.amountCents, clean.vatPercent, clean.dueDate,
-            ObligationStatus.PENDING, now, now,
+            ObligationStatus.PENDING, now, now, clean.buyer,
         )
         val inserted = tx.inTransaction {
             repo.insertObligation(created, key, hash).also {
@@ -84,6 +87,11 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
         }
     }
 
+    suspend fun setBuyer(organizationId: UUID, id: UUID, buyer: Buyer) {
+        repo.obligation(organizationId, id) ?: throw NotFoundException("obligation")
+        repo.setBuyer(id, BuyerRules.validated(buyer), now())
+    }
+
     suspend fun summary(organizationId: UUID): CollectionSummary = repo.summary(organizationId)
 
     override suspend fun statement(organizationId: UUID, obligationId: UUID): String? = repo.obligation(organizationId, obligationId)?.let {
@@ -112,7 +120,7 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
         if (i.vatPercent < BigDecimal.ZERO || i.vatPercent >= BigDecimal(100) || i.vatPercent.stripTrailingZeros().scale() > 2) throw InvalidInputException("vatPercent is not valid")
         return i.copy(
             reference = text(i.reference, "reference", 60), payerName = text(i.payerName, "payerName", 100), payerEmail = email, concept = text(i.concept, "concept", 200),
-            vatPercent = i.vatPercent.setScale(2),
+            vatPercent = i.vatPercent.setScale(2), buyer = i.buyer?.let(BuyerRules::validated),
         )
     }
 
@@ -123,7 +131,7 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     }
 
     private fun hash(i: NewObligation): String = MessageDigest.getInstance("SHA-256")
-        .digest(listOf(i.reference, i.payerName, i.payerEmail, i.concept, i.amountCents, i.vatPercent, i.dueDate).joinToString("\u0000").toByteArray())
+        .digest(listOf(i.reference, i.payerName, i.payerEmail, i.concept, i.amountCents, i.vatPercent, i.dueDate).plus(i.buyer?.let { listOf(it.idType, it.idNumber, it.name, it.address) }.orEmpty()).joinToString("\u0000").toByteArray())
         .joinToString("") { "%02x".format(it) }
 
     private companion object {

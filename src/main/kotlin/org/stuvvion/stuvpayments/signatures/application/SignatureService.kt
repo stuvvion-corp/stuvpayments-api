@@ -4,6 +4,7 @@ import java.time.Clock
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import org.stuvvion.stuvpayments.collections.api.ObligationsApi
+import org.stuvvion.stuvpayments.collections.api.PersonalDataHolder
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
@@ -11,10 +12,12 @@ import org.stuvvion.stuvpayments.signatures.domain.Signature
 
 interface SignatureRepository {
     suspend fun insert(s: Signature)
+    /** Vacía las firmas del cobro. Queda su huella. */
+    suspend fun erase(obligationId: UUID)
     suspend fun list(organizationId: UUID, obligationId: UUID): List<Signature>
 }
 
-class SignatureService(private val repo: SignatureRepository, private val obligations: ObligationsApi, private val clock: Clock) {
+class SignatureService(private val repo: SignatureRepository, private val obligations: ObligationsApi, private val clock: Clock) : PersonalDataHolder {
 
     suspend fun statement(organizationId: UUID, obligationId: UUID): String = obligations.statement(organizationId, obligationId) ?: throw NotFoundException("obligation")
 
@@ -32,6 +35,8 @@ class SignatureService(private val repo: SignatureRepository, private val obliga
     }
 
     suspend fun list(organizationId: UUID, obligationId: UUID): List<Signature> { statement(organizationId, obligationId); return repo.list(organizationId, obligationId) }
+
+    override suspend fun erase(obligationId: UUID, complete: Boolean) { if (complete) repo.erase(obligationId) }
 
     private companion object {
         const val MAX_BYTES = 200 * 1024

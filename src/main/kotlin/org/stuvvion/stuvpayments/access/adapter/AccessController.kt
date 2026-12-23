@@ -24,6 +24,7 @@ import kotlinx.coroutines.reactor.mono
 import org.stuvvion.stuvpayments.access.application.AccessService
 import org.stuvvion.stuvpayments.access.domain.AccessSchedule
 import org.stuvvion.stuvpayments.access.domain.AccessWindow
+import org.stuvvion.stuvpayments.access.domain.MemberMark
 import org.stuvvion.stuvpayments.shared.adapter.ApiKeyAuthentication
 import org.stuvvion.stuvpayments.shared.adapter.isOwner
 import org.stuvvion.stuvpayments.shared.adapter.organizationId
@@ -38,8 +39,9 @@ data class WindowBody(val day: Int, val from: LocalTime, val to: LocalTime)
 class ScheduleRequest(val userId: String?, val timeZone: String = "America/Guayaquil", val windows: List<WindowBody>)
 data class ScheduleResponse(val userId: String?, val timeZone: String, val windows: List<WindowBody>, val updatedBy: String, val updatedAt: Instant)
 /** [schedule] null: sin restricción. */
-data class MyAccessResponse(val allowedNow: Boolean, val schedule: ScheduleResponse?, val readOnly: Boolean = false)
+data class MyAccessResponse(val allowedNow: Boolean, val schedule: ScheduleResponse?, val readOnly: Boolean = false, val canRecordPayments: Boolean = false)
 class ReadOnlyRequest(val readOnly: Boolean)
+class CashierRequest(val allowed: Boolean)
 
 @RestController
 @RequestMapping("/api/v1/access")
@@ -49,8 +51,8 @@ class AccessController(private val access: AccessService) {
     @GetMapping("/me")
     suspend fun me(auth: Authentication): MyAccessResponse {
         val org = auth.organizationId()
-        if (auth.isOwner()) return MyAccessResponse(true, null)
-        return MyAccessResponse(access.allowed(org, auth.name), access.effective(org, auth.name)?.view(), access.readOnly(org, auth.name))
+        if (auth.isOwner()) return MyAccessResponse(true, null, canRecordPayments = true)
+        return MyAccessResponse(access.allowed(org, auth.name), access.effective(org, auth.name)?.view(), access.readOnly(org, auth.name), access.has(org, auth.name, MemberMark.CASHIER))
     }
 
     @GetMapping("/schedules")
@@ -69,11 +71,19 @@ class AccessController(private val access: AccessService) {
 
     /** Identificadores de las personas que solo consultan. */
     @GetMapping("/read-only")
-    suspend fun readOnly(auth: Authentication): List<String> = access.readOnlyMembers(auth.owner())
+    suspend fun readOnly(auth: Authentication): List<String> = access.marked(auth.owner(), MemberMark.READ_ONLY)
 
     @PutMapping("/read-only/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    suspend fun setReadOnly(auth: Authentication, @PathVariable userId: String, @RequestBody body: ReadOnlyRequest) = access.setReadOnly(auth.owner(), userId, body.readOnly, auth.name)
+    suspend fun setReadOnly(auth: Authentication, @PathVariable userId: String, @RequestBody body: ReadOnlyRequest) = access.mark(auth.owner(), userId, MemberMark.READ_ONLY, body.readOnly, auth.name)
+
+    /** Identificadores de los operadores que pueden registrar pagos en caja. */
+    @GetMapping("/cashiers")
+    suspend fun cashiers(auth: Authentication): List<String> = access.marked(auth.owner(), MemberMark.CASHIER)
+
+    @PutMapping("/cashiers/{userId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    suspend fun setCashier(auth: Authentication, @PathVariable userId: String, @RequestBody body: CashierRequest) = access.mark(auth.owner(), userId, MemberMark.CASHIER, body.allowed, auth.name)
 
     private fun invalidDay() = InvalidInputException("day must be 1-7")
     private fun AccessSchedule.view() = ScheduleResponse(userId, zone.id, windows.map { WindowBody(it.day.value, it.from, it.to) }, updatedBy, updatedAt)
@@ -92,16 +102,25 @@ class AccessScheduleFilter(private val access: AccessService) : WebFilter {
     private fun applies(request: ServerHttpRequest): Boolean = request.path.value().let { it.startsWith("/api/") && it != "/api/v1/access/me" }
 
     private suspend fun refusal(auth: Authentication, request: ServerHttpRequest): Pair<String, String>? = when {
-        auth is ApiKeyAuthentication -> if (API_KEY_SCOPE.matches(request.path.value())) null else "api_key_scope" to "this operation is not available with an API key"
+        auth is ApiKeyAuthentication -> when {
+            !API_KEY_SCOPE.matches(request.path.value()) -> "api_key_scope" to "this operation is not available with an API key"
+            recordsPayment(request) && !auth.canRecordPayments -> NOT_CASHIER
+            else -> null
+        }
         !access.allowed(auth.organizationId(), auth.name) -> "outside_schedule" to "access is not allowed at this time"
         request.method !in READS && access.readOnly(auth.organizationId(), auth.name) -> "read_only" to "this user can only read"
+        recordsPayment(request) && !access.has(auth.organizationId(), auth.name, MemberMark.CASHIER) -> NOT_CASHIER
         else -> null
     }
 
+    private fun recordsPayment(r: ServerHttpRequest) = r.method == HttpMethod.POST && RECORD_PAYMENT.matches(r.path.value())
+
     private companion object {
+        val NOT_CASHIER = "not_cashier" to "the owner has not authorized recording payments"
+        val RECORD_PAYMENT = Regex("^/api/v1/obligations/[^/]+/payments/?$")
         val ALLOWED = "" to ""
         val READS = setOf(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS)
         /** Crear y consultar cobros, registrar pagos y descargar reportes. Lo que exige OWNER sigue sin estar permitido. */
-        val API_KEY_SCOPE = Regex("^/api/v1/(obligations(/[^/]+(/payments)?)?|summary|payments/unsettled|reports/[^/]+)$")
+        val API_KEY_SCOPE = Regex("^/api/v1/(obligations(/[^/]+(/payments|/buyer|/invoice(\\.pdf)?)?)?|summary|payments/unsettled|reports/[^/]+)$")
     }
 }

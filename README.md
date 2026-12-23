@@ -33,7 +33,7 @@ Cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nu
 
 ## API
 
-JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#conectar-otro-sistema)). Los operadores (`MEMBER`) consultan, crean cobros, registran pagos en caja y toman firmas. Anular, reembolsar, conciliar, resolver diferencias, los horarios y la cuenta de Nuvei: solo `OWNER`. Importes en centavos de USD.
+JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#conectar-otro-sistema)). Los operadores (`MEMBER`) consultan, crean cobros, toman firmas y, si el propietario los autoriza, registran pagos en caja. Anular, reembolsar, conciliar, resolver diferencias, los horarios y la cuenta de Nuvei: solo `OWNER`. Importes en centavos de USD.
 
 | Ruta | Uso |
 |---|---|
@@ -48,7 +48,14 @@ JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#cone
 | `GET /api/v1/reports/daily`, `daily.csv`, `payments.csv`, `audit.csv` | Reportes entre `from` y `to`, hasta 366 días |
 | `GET /api/v1/audit` | Bitácora. Propietario y personas de solo lectura |
 | `GET /api/v1/access/read-only`, `PUT …/read-only/{userId}` | Personas que solo consultan |
+| `GET /api/v1/access/cashiers`, `PUT …/cashiers/{userId}` | Operadores que pueden registrar pagos en caja |
 | `GET, POST, DELETE /api/v1/api-keys` | Claves para otros sistemas |
+| `GET, PUT, DELETE /api/v1/webhook`, `POST …/test`, `GET …/deliveries`, `POST …/deliveries/{id}/retry` | Avisos al sistema de la organización |
+| `GET, PUT /api/v1/invoicing-settings`, `GET …/emission-points` | Encender la factura electrónica y elegir el punto de emisión |
+| `GET /api/v1/obligations/{id}/invoice`, `invoice.pdf`, `POST …/invoice/credit-note` | Factura de un cobro |
+| `PUT /api/v1/obligations/{id}/buyer` | A nombre de quién va la factura. Reintenta una rechazada |
+| `GET /api/v1/invoices/attention` | Facturas que necesitan que alguien haga algo |
+| `POST /api/v1/personal-data/preview`, `…/erasures` | Eliminar los datos de una persona |
 | `GET /api/v1/summary` | Totales de la pantalla de inicio, calculados en la base |
 | `GET, POST /api/v1/obligations/{id}/signatures`, `GET …/signatures/statement` | Firmas del cliente y el texto que acepta |
 | `GET /api/v1/access/me` | Si la persona puede entrar ahora |
@@ -70,13 +77,44 @@ El archivo de liquidación usa un [formato propio](docs/FORMATO_LIQUIDACION.md).
 
 ## Conectar otro sistema
 
-El propietario crea una clave (`POST /api/v1/api-keys`); se muestra una sola vez y se puede revocar. Va en la cabecera `X-Api-Key` y solo sirve para crear y consultar deudas, registrar pagos, ver el resumen y descargar los reportes de cobros. No sirve para anular, reembolsar ni cambiar la configuración. No le aplica el horario de las personas.
+El propietario crea una clave (`POST /api/v1/api-keys`); se muestra una sola vez y se puede revocar. Va en la cabecera `X-Api-Key` y solo sirve para crear y consultar deudas con su factura, ver el resumen y descargar los reportes de cobros. Para registrar pagos hay que permitirlo al crearla (`canRecordPayments`). No sirve para anular, reembolsar ni cambiar la configuración. No le aplica el horario de las personas.
 
 ```
 curl -H "X-Api-Key: $CLAVE" "https://pay.stuvvion.com/api/v1/obligations?reference=PREDIO-1"
 ```
 
-Todavía no avisamos al otro sistema cuando se paga: tiene que consultarlo.
+### Avisos
+
+El propietario indica una dirección https (`PUT /api/v1/webhook`) y recibe un secreto, una sola vez. Al pagarse o devolverse un cobro se envía:
+
+```
+POST <dirección>
+Stuvpayments-Event-Id: <id>
+Stuvpayments-Signature: t=<segundos>,v1=<hex de HMAC-SHA256(secreto, "<t>.<cuerpo>")>
+
+{"id":"…","type":"charge.paid","createdAt":"…","data":{"obligationId":"…","reference":"PREDIO-1","paymentId":"…","amountCents":500,"channel":"CARD"}}
+```
+
+`type` es `charge.paid`, `charge.refunded` o `test`. No lleva nombres ni correos. Quien lo recibe debe comprobar la firma, rechazar un `t` antiguo, responder 2xx en menos de 10 segundos e ignorar un `id` repetido. Si falla, se repite hasta nueve veces en unos tres días; después se puede reenviar a mano. No se siguen redirecciones ni se envía a direcciones internas.
+
+## Factura electrónica
+
+Con `INVOICING_URL` y la cuenta de servicio de Management configuradas, cada organización puede encenderla. Desde entonces, cada pago confirmado (tarjeta o caja) genera su factura en STUVVION Facturación, con el emisor y el certificado de esa organización. Necesita tener Facturación contratada.
+
+- **No se duplica ni frena el cobro.** Se anota en la misma transacción que el pago y se envía después. La solicitud se guarda antes de enviarla y se repite idéntica, con la misma clave, hasta tener respuesta.
+- **A nombre de quién.** Los datos de `buyer`, o consumidor final. Desde US$ 50 exige identificación ([Decreto 586](https://nmslaw.com.ec/blog/2022/11/20/facturas-identificacion-adquiriente/)): sin ella queda en espera (`NEEDS_DATA`).
+- **IVA.** El porcentaje del cobro. Con 0 % se factura como tarifa 0; no distingue «exento» ni «no objeto». Algunos totales no son base más IVA con dos decimales (80,00 al 15 %): la factura sale un centavo menor, como en Management.
+- **Forma de pago.** Tarjeta: 19 (Nuvei no avisa si es de débito). Efectivo: 01. Transferencia y otros: 20.
+- **Devoluciones.** Si aún no se envió, se cancela. Si ya se autorizó, queda marcada hasta que alguien emita la nota de crédito en Facturación y anote su número.
+
+## Datos personales
+
+El propietario busca a una persona por correo o identificación y ve qué pasará antes de confirmarlo. No se puede deshacer.
+
+- **Cobros anulados y sin pagos:** se eliminan nombre, correo, identificación, referencia, concepto y firma. Quedan el importe, las fechas y la huella de la firma.
+- **Cobros con algún pago:** se elimina el correo y el resto se conserva siete años desde el último movimiento; luego se elimina solo. Es el plazo del [artículo 41 del Reglamento de Comprobantes de Venta](https://primicias.ec/noticias/economia/facturacion-electronica-sri-comprobantes-iva), y el artículo 18 de la [ley de datos personales](https://faolex.fao.org/docs/pdf/ecu213345.pdf) exceptúa lo que exige otra ley. **Debe confirmarlo un abogado.**
+- **Cobros pendientes:** no se tocan. Hay que cobrarlos o anularlos antes.
+- La ley da 15 días para responder. No alcanza a Nuvei, a Facturación, a los correos ya enviados ni a las copias de seguridad.
 
 ## Reembolsos
 

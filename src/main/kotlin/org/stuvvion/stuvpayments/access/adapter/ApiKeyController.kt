@@ -24,9 +24,9 @@ import org.stuvvion.stuvpayments.shared.adapter.owner
 import org.stuvvion.stuvpayments.shared.adapter.refuse
 import reactor.core.publisher.Mono
 
-class ApiKeyRequest(val name: String)
+class ApiKeyRequest(val name: String, val canRecordPayments: Boolean = false)
 /** [secret] solo aparece al crearla. */
-data class ApiKeyResponse(val id: UUID, val name: String, val prefix: String, val createdAt: Instant, val revokedAt: Instant?, val secret: String? = null)
+data class ApiKeyResponse(val id: UUID, val name: String, val prefix: String, val createdAt: Instant, val revokedAt: Instant?, val canRecordPayments: Boolean, val secret: String? = null)
 
 @RestController
 @RequestMapping("/api/v1/api-keys")
@@ -36,20 +36,20 @@ class ApiKeyController(private val keys: ApiKeyService) {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    suspend fun create(auth: Authentication, @RequestBody body: ApiKeyRequest): ApiKeyResponse = keys.create(auth.owner(), body.name, auth.name).let { it.key.view(it.secret) }
+    suspend fun create(auth: Authentication, @RequestBody body: ApiKeyRequest): ApiKeyResponse = keys.create(auth.owner(), body.name, body.canRecordPayments, auth.name).let { it.key.view(it.secret) }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     suspend fun revoke(auth: Authentication, @PathVariable id: UUID) = keys.revoke(auth.owner(), id)
 
-    private fun ApiKey.view(secret: String?) = ApiKeyResponse(id, name, prefix, createdAt, revokedAt, secret)
+    private fun ApiKey.view(secret: String?) = ApiKeyResponse(id, name, prefix, createdAt, revokedAt, canRecordPayments, secret)
 }
 
 /** Identifica con la cabecera `X-Api-Key`. Se añade a la cadena de seguridad, no es un filtro global. */
 class ApiKeyFilter(private val keys: ApiKeyService) : WebFilter {
     override fun filter(exchange: ServerWebExchange, chain: WebFilterChain): Mono<Void> {
         val secret = exchange.request.headers.getFirst("X-Api-Key") ?: return chain.filter(exchange)
-        return mono { keys.authenticate(secret)?.let { ApiKeyAuthentication(it.organizationId, it.name) } }
+        return mono { keys.authenticate(secret)?.let { ApiKeyAuthentication(it.organizationId, it.name, it.canRecordPayments) } }
             .map { chain.filter(exchange).contextWrite(ReactiveSecurityContextHolder.withAuthentication(it)) }
             .defaultIfEmpty(Mono.defer { exchange.refuse(HttpStatus.UNAUTHORIZED, "invalid_api_key", "API key is not valid") })
             .flatMap { it }
