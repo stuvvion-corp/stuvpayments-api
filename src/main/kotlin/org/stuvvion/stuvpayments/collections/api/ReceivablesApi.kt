@@ -47,8 +47,11 @@ interface ReceivablesApi {
     suspend fun search(organizationId: UUID, filter: ReceivableFilter, limit: Int): ReceivableMatches
 }
 
-/** Pago que saldó un cobro, o su devolución. [at]: cuándo se pagó o se devolvió. [channel]: CARD, CASH, TRANSFER u OTHER. */
-class PaidReceivable(val organizationId: UUID, val obligationId: UUID, val paymentId: UUID, val reference: String, val payerName: String, val amountCents: Long, val channel: String, val at: Instant)
+/** Pago que saldó un cobro, o su devolución. [at]: cuándo se pagó o se devolvió. [channel]: CARD, CASH, TRANSFER u OTHER. [providerTx]: solo CARD es de Nuvei. [authorizationCode]: del banco o, en caja, el número de recibo. */
+class PaidReceivable(
+    val organizationId: UUID, val obligationId: UUID, val paymentId: UUID, val reference: String, val payerName: String, val amountCents: Long, val channel: String, val at: Instant,
+    val providerTx: String, val authorizationCode: String?,
+)
 
 /** Se llama dentro de la transacción que registra el pago: si falla, el pago tampoco se registra y Nuvei reintenta el aviso. */
 interface ReceivableListener {
