@@ -172,11 +172,11 @@ Nuvei exige avisar por correo al cliente de cada pago, con el detalle, la transa
 
 ## Límites conocidos
 
-- Nunca se ha ejecutado contra Nuvei: las pruebas usan un servidor local que imita su documentación.
+- Contra Nuvei solo se ha probado en su ambiente de pruebas (23/12/2026), con peticiones iguales a las de este código: crear el enlace, pagarlo y devolverlo. Falta recibir su aviso de pago en el sistema desplegado, y todo en producción.
 - La cuenta de Nuvei debe firmar los avisos con HMAC-SHA256. La firma antigua (MD5) no se acepta.
-- El IVA se envía por deuda (hoy, 15 % según el SRI). La documentación de Nuvei todavía menciona 0 o 12: hay que comprobar el 15 en su ambiente de pruebas.
+- El IVA se envía por deuda (hoy, 15 % según el SRI). El ambiente de pruebas de Nuvei aceptó el 15, aunque su documentación todavía menciona 0 o 12.
 - Si Nuvei agota los reintentos de un aviso (48 h), el pago no aparece solo: Nuvei no permite buscar por nuestra referencia. Se detecta en la liquidación como `UNKNOWN_PAYMENT`.
-- Los reembolsos usan otro servidor de Nuvei (`ccapi`). Falta comprobar con ellos que acepta las mismas credenciales de LinkToPay. Los parciales se hacen en su panel y llegan como diferencia.
+- Los reembolsos usan otro servidor de Nuvei (`ccapi`), que en pruebas acepta las mismas credenciales de LinkToPay. Los parciales se hacen en su panel y llegan como diferencia.
 
 ## Desarrollo
 
