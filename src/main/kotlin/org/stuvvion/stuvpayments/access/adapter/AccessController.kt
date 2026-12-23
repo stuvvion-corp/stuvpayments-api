@@ -120,7 +120,7 @@ class AccessScheduleFilter(private val access: AccessService) : WebFilter {
         val RECORD_PAYMENT = Regex("^/api/v1/obligations/[^/]+/payments/?$")
         val ALLOWED = "" to ""
         val READS = setOf(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS)
-        /** Crear y consultar cobros, registrar pagos y descargar reportes. Lo que exige OWNER sigue sin estar permitido. */
-        val API_KEY_SCOPE = Regex("^/api/v1/(obligations(/[^/]+(/payments|/buyer|/invoice(\\.pdf)?)?)?|summary|payments/unsettled|reports/[^/]+)$")
+        /** Crear y consultar cobros, registrar pagos y descargar los reportes de cobros. Los reclamos no: traen datos de contacto y relatos. Lo que exige OWNER sigue sin estar permitido. */
+        val API_KEY_SCOPE = Regex("^/api/v1/(obligations(/[^/]+(/payments|/buyer|/invoice(\\.pdf)?)?)?|summary|payments/unsettled|reports/(payments\\.csv|daily\\.csv|daily))$")
     }
 }

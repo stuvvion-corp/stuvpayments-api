@@ -22,7 +22,7 @@ class R2dbcAlertRepository(private val db: DatabaseClient) : AlertRepository {
                   count(*) FILTER (WHERE status < 400 AND action = 'POST /api/v1/payments/{id}/refund') AS refunds,
                   count(*) FILTER (WHERE status < 400 AND action = 'POST /api/v1/obligations/{id}/cancel') AS cancellations,
                   count(*) FILTER (WHERE status = 403) AS denied,
-                  count(*) FILTER (WHERE status < 400 AND action LIKE 'GET /api/v1/reports/%') AS downloads,
+                  count(*) FILTER (WHERE status < 400 AND action LIKE 'GET /api/v1/reports/%.csv') AS downloads,
                   count(DISTINCT ip) FILTER (WHERE ip <> '') AS many_ips,
                   count(*) FILTER (WHERE status < 400 AND action = 'POST /api/v1/personal-data/erasures') AS erasures
            FROM audit_event WHERE at >= :from AND at < :until GROUP BY org_id, actor""",

@@ -22,7 +22,7 @@ interface PersonalDataRepository {
     suspend fun due(today: LocalDate, limit: Int): List<UUID>
 }
 
-/** [erased]: se eliminan ya. [retained]: tuvieron pagos y se conservan hasta [retainedUntil], sin el correo. [pending]: todavía se deben y no se tocan. */
+/** [erased]: se eliminan ya. [retained]: tuvieron pagos y se conservan hasta [retainedUntil], sin el correo. [pending]: todavía se deben o tienen algo sin resolver, como un reclamo, y no se tocan. */
 data class ErasureSummary(val erased: Int, val retained: Int, val pending: Int, val retainedUntil: LocalDate?)
 
 /**
@@ -58,6 +58,7 @@ class PersonalDataService(private val repo: PersonalDataRepository, private val 
     }
 
     private suspend fun find(organizationId: UUID, identifier: String) = repo.find(organizationId, identifier, holders.flatMap { it.holding(organizationId, identifier) })
+        .map { r -> if (!r.pending && holders.any { it.unresolved(r.obligationId) }) PersonalRecord(r.obligationId, true, r.lastMovement) else r }
     private suspend fun eraseAll(id: UUID) { repo.eraseAll(id, now()); holders.forEach { it.erase(id, true) } }
 
     private fun keep(r: PersonalRecord) = r.lastMovement != null && r.lastMovement.plusYears(RETENTION_YEARS) > EcuadorTime.local(now()).toLocalDate()

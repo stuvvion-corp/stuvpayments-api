@@ -427,7 +427,7 @@ class CollectFlowIT {
         val payment = """{"channel":"OTHER","amountCents":500}"""
         call(post, "/api/v1/obligations/${debt["id"].stringValue()}/payments", payment, create("OWNER", false).json()["secret"].stringValue()).expectStatus().isForbidden
         call(post, "/api/v1/obligations/${debt["id"].stringValue()}/payments", payment).expectStatus().isCreated
-        for (u in listOf("/api/v1/audit", "/api/v1/nuvei-account", "/api/v1/api-keys", "/api/v1/ai/tokens")) call(get, u).expectStatus().isForbidden
+        for (u in listOf("/api/v1/audit", "/api/v1/claims", "/api/v1/reports/claims.csv?from=2026-12-01&to=2026-12-31", "/api/v1/nuvei-account", "/api/v1/api-keys", "/api/v1/ai/tokens")) call(get, u).expectStatus().isForbidden
         call(post, "/api/v1/obligations/${debt["id"].stringValue()}/cancel").expectStatus().isForbidden
         call(get, "/api/v1/obligations", with = "stpv_no").expectStatus().isUnauthorized
         assertEquals("API: Sistema municipal", client().get().uri("/api/v1/audit").exchange().json()[0]["actor"].stringValue())

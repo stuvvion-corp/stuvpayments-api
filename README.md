@@ -122,7 +122,7 @@ El propietario busca a una persona por correo o identificación (de la factura o
 
 - **Cobros anulados y sin pagos:** se eliminan nombre, correo, identificación, referencia, concepto y firma. Quedan el importe, las fechas y la huella de la firma.
 - **Cobros con algún pago:** se elimina el correo y el resto se conserva siete años desde el último movimiento; luego se elimina solo. Es el plazo del [artículo 41 del Reglamento de Comprobantes de Venta](https://primicias.ec/noticias/economia/facturacion-electronica-sri-comprobantes-iva), y el artículo 18 de la [ley de datos personales](https://faolex.fao.org/docs/pdf/ecu213345.pdf) exceptúa lo que exige otra ley. **Debe confirmarlo un abogado.**
-- **Cobros pendientes:** no se tocan. Hay que cobrarlos o anularlos antes.
+- **Cobros pendientes o con un reclamo sin responder:** no se tocan. Antes hay que cobrarlos o anularlos, y responder el reclamo.
 - La ley da 15 días para responder. No alcanza a Nuvei, a Facturación, a los correos ya enviados ni a las copias de seguridad.
 
 ## Reembolsos
