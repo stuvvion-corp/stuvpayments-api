@@ -12,7 +12,7 @@ Actualizado el 23 de diciembre de 2026.
 | Firma del cliente en pantalla | Hecho |
 | Entrar con huella | Hecho con Touch ID y Windows Hello, opcional. Falta probarlo en un Mac y un Windows reales |
 | Backend Spring Boot, Kotlin, WebFlux | Hecho |
-| Inteligencia artificial | Hecho: tokens prepagados, preguntas sobre cobros, recordatorios y explicación de diferencias. Falta probarla con el modelo real |
+| Inteligencia artificial | Hecho: tokens según el plan de Manager, preguntas sobre cobros, recordatorios y explicación de diferencias. Falta probarla con el modelo real |
 | Correo que confirma cada pago y devolución | Hecho, con la transacción y la autorización, como exige Nuvei. Falta probar con el correo real |
 | Recordatorios automáticos por correo | Hecho. Falta probar con el correo real |
 | Cobro real con Nuvei | El 23/12/2026 se creó un enlace, se pagó con tarjeta de prueba y se devolvió en el ambiente de pruebas de Nuvei, con peticiones iguales a las de este código. Falta hacerlo con el sistema desplegado, incluido el aviso de pago, y en producción |
@@ -35,4 +35,4 @@ Actualizado el 23 de diciembre de 2026.
 
 **La huella es la del equipo** (Touch ID y [Windows Hello](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)). Nunca sale del equipo ni llega a STUVVION, y la contraseña sigue disponible. La norma ecuatoriana de datos biométricos exige consentimiento explícito, una alternativa equivalente y una evaluación de impacto ([resumen](https://www.ecija.com/actualidad-insights/nueva-norma-general-para-el-tratamiento-de-datos-biometricos/)).
 
-**La IA propone y una persona decide.** Usa Amazon Bedrock con el rol del servidor, como StuvGraph. Cada organización paga sus tokens por adelantado; al confirmarse el pago se activa sola y al agotarse se detiene. No mueve dinero, no anula cobros y no da pagos por confirmados.
+**La IA propone y una persona decide.** Usa Amazon Bedrock con el rol del servidor, como StuvGraph. El límite mensual de tokens es parte del plan de cada organización en Manager, que es donde se cobra; al alcanzarlo se detiene. No mueve dinero, no anula cobros y no da pagos por confirmados.

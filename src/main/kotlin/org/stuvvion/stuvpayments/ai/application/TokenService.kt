@@ -1,71 +1,47 @@
 package org.stuvvion.stuvpayments.ai.application
 
-import java.math.BigDecimal
-import java.security.MessageDigest
 import java.time.Clock
 import java.time.Duration
-import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.stuvvion.stuvpayments.ai.domain.AiCall
 import org.stuvvion.stuvpayments.ai.domain.AiOperation
-import org.stuvvion.stuvpayments.ai.domain.EntryKind
-import org.stuvvion.stuvpayments.ai.domain.TokenEntry
-import org.stuvvion.stuvpayments.ai.domain.TokenPackage
-import org.stuvvion.stuvpayments.ai.domain.TokenPurchase
-import org.stuvvion.stuvpayments.collections.api.ChargeOrder
-import org.stuvvion.stuvpayments.collections.api.IssuedCharge
-import org.stuvvion.stuvpayments.collections.api.PaidReceivable
-import org.stuvvion.stuvpayments.collections.api.ReceivableListener
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
-import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.InsufficientTokensException
-import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 
-class TokenBalance(val available: Long, val packages: List<TokenPackage>, val entries: List<TokenEntry>)
+/** [limit] 0: el plan no incluye IA. [renewsOn]: día (UTC) en que vuelve a contar desde cero. */
+class TokenBalance(val limit: Long, val used: Long, val available: Long, val renewsOn: LocalDate)
 
-/** Venta de tokens. [sellerId]: organización de STUVVION que cobra, con su propia cuenta de Nuvei. */
-class TokenShop(val sellerId: UUID?, packages: List<TokenPackage>, val vatPercent: BigDecimal) {
-    val packages = if (sellerId == null) emptyList() else packages
-}
-
-/** Saldo de tokens. El pago confirmado por Nuvei los activa solo, sin intervención de nadie; al agotarse, la IA deja de responder. */
-class TokenService(private val repo: TokenRepository, private val shop: TokenShop, private val tx: TransactionRunner, private val clock: Clock) : ReceivableListener {
+/**
+ * Límite mensual de tokens según el plan de Management. Al alcanzarlo la IA deja de responder. El mes es el calendario en UTC, el mismo con
+ * el que Management mide y factura el consumo.
+ */
+class TokenService(private val repo: TokenRepository, private val plan: AiPlan, private val sink: UsageSink, private val tx: TransactionRunner, private val clock: Clock) {
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
+    private fun month() = LocalDate.now(clock.withZone(ZoneOffset.UTC)).withDayOfMonth(1)
+    private fun monthStart() = month().atStartOfDay().toInstant(ZoneOffset.UTC)
 
-    suspend fun status(organizationId: UUID): TokenBalance =
-        TokenBalance((repo.balance(organizationId) - repo.reserved(organizationId, now().minus(CALL_LIMIT))).coerceAtLeast(0), shop.packages, repo.entries(organizationId, 50))
-
-    /** [issue] crea el cobro. Los tokens se acreditan cuando se pague. */
-    suspend fun buy(organizationId: UUID, key: String, tokens: Long, email: String, by: String, issue: suspend (UUID, String, ChargeOrder) -> IssuedCharge): IssuedCharge {
-        val seller = shop.sellerId ?: throw ConflictException("AI tokens are not on sale")
-        val pack = shop.packages.find { it.tokens == tokens } ?: throw InvalidInputException("unknown token package")
-        if (key.trim().length !in 8..100) throw InvalidInputException("Idempotency-Key must have 8-100 characters")
-        // Todos los compradores comparten la organización vendedora: la clave se separa por comprador.
-        val scoped = MessageDigest.getInstance("SHA-256").digest("$organizationId:${key.trim()}".toByteArray()).joinToString("") { "%02x".format(it) }
-        return tx.inTransaction {
-            val charge = issue(seller, scoped, ChargeOrder("IA-${scoped.take(16)}", email, email, "${"%,d".format(java.util.Locale.GERMANY, pack.tokens)} tokens de IA", pack.amountCents, shop.vatPercent))
-            repo.insertPurchase(TokenPurchase(charge.obligationId, organizationId, pack.tokens, by, now()))
-            charge
-        }
+    suspend fun status(organizationId: UUID): TokenBalance {
+        val limit = plan.monthlyTokens(organizationId)
+        val used = repo.used(organizationId, monthStart())
+        val available = (limit - used - repo.reserved(organizationId, now().minus(CALL_LIMIT))).coerceAtLeast(0)
+        return TokenBalance(limit, used, available, month().plusMonths(1))
     }
 
-    override suspend fun paid(payment: PaidReceivable) { repo.purchase(payment.obligationId)?.let { repo.insertEntry(it.organizationId, EntryKind.PURCHASE, payment.obligationId, it.tokens, payment.at) } }
-
-    /** Si ya se gastaron, el saldo queda negativo y la próxima compra lo cubre primero. */
-    override suspend fun refunded(payment: PaidReceivable) { repo.purchase(payment.obligationId)?.let { repo.insertEntry(it.organizationId, EntryKind.REFUND, payment.obligationId, -it.tokens, payment.at) } }
-
     /**
-     * Aparta el máximo que la consulta puede gastar, la ejecuta y cobra lo que gastó de verdad. Si falla, no cobra nada.
+     * Aparta el máximo que la consulta puede gastar, la ejecuta y anota lo que gastó de verdad. Si falla, no cuenta nada.
      * Una reserva sin cerrar (el servidor se detuvo) deja de contar a los [CALL_LIMIT].
      */
     suspend fun <T : ModelReply> spend(organizationId: UUID, actor: String, operation: AiOperation, model: String, maximum: Long, call: suspend () -> T): T {
+        val limit = plan.monthlyTokens(organizationId) // fuera de la transacción: puede ir a Management
         val reservation = AiCall(UUID.randomUUID(), organizationId, actor, operation, model, maximum, now())
         tx.inTransaction {
             repo.lock(organizationId)
-            if (repo.balance(organizationId) - repo.reserved(organizationId, reservation.at.minus(CALL_LIMIT)) < maximum) throw InsufficientTokensException()
+            if (limit - repo.used(organizationId, monthStart()) - repo.reserved(organizationId, reservation.at.minus(CALL_LIMIT)) < maximum) throw InsufficientTokensException()
             repo.insertCall(reservation)
         }
         var reply: T? = null
@@ -77,11 +53,21 @@ class TokenService(private val repo: TokenRepository, private val shop: TokenSho
     }
 
     private suspend fun finish(call: AiCall, reply: ModelReply?) = tx.inTransaction {
-        val used = reply?.let { it.inputTokens + it.outputTokens } ?: 0
-        val at = now()
-        repo.lock(call.organizationId) // otra consulta podría leer el saldo antes del cobro y la reserva después de cerrarse
-        if (repo.finishCall(call.id, reply, at) && used > 0) repo.insertEntry(call.organizationId, EntryKind.USAGE, call.id, -used, at)
+        repo.lock(call.organizationId) // otra consulta podría leer lo gastado antes de anotarlo y la reserva después de cerrarse
+        repo.finishCall(call.id, reply, now())
     }
 
-    private companion object { val CALL_LIMIT: Duration = Duration.ofMinutes(5) }
+    /** Repetir un envío no duplica el consumo: cada evento lleva el id de su consulta. */
+    suspend fun reportUsage() {
+        if (!sink.configured) return
+        val pending = repo.unreported(BATCH)
+        if (pending.isEmpty()) return
+        val done = sink.report(pending)
+        if (done.isNotEmpty()) repo.markReported(done, now())
+    }
+
+    private companion object {
+        val CALL_LIMIT: Duration = Duration.ofMinutes(5)
+        const val BATCH = 500
+    }
 }

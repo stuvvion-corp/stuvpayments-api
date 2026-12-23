@@ -14,7 +14,7 @@ API y página de pago de STUVVION PAYMENTS: Spring Boot, Kotlin, WebFlux y Postg
 | `access` | Horarios, personas de solo lectura y claves de API. Común |
 | `audit` | Bitácora inalterable de cambios y descargas. Común |
 | `signatures` | Firma del cliente en pantalla y su evidencia. Común |
-| `ai` | Asistente con Amazon Bedrock y tokens prepagados. Común |
+| `ai` | Asistente con Amazon Bedrock, con el límite de tokens del plan de Manager. Común |
 | `reminders` | Recordatorios de pago por correo. Común |
 | `receipts` | Correo que confirma cada pago y devolución. Común |
 | `claims` | Libro de reclamos. Común |
@@ -65,7 +65,7 @@ JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#cone
 | `GET, PUT, DELETE /api/v1/access/schedules` | Horarios de los operadores |
 | `GET, PUT /api/v1/reminder-rule` | Recordatorios automáticos: días, asunto y mensaje |
 | `GET, POST /api/v1/obligations/{id}/reminders` | Recordatorios de un cobro; enviar uno revisado |
-| `GET /api/v1/ai/tokens`, `POST /api/v1/ai/tokens/purchases` | Saldo y compra de tokens de IA |
+| `GET /api/v1/ai/tokens` | Límite de tokens de IA del plan y lo usado este mes |
 | `POST /api/v1/ai/questions` | Pregunta en español sobre los cobros |
 | `POST /api/v1/ai/obligations/{id}/reminder` | Borrador de recordatorio |
 | `POST /api/v1/ai/incidents/{id}/explanation` | Explica una diferencia |
@@ -147,12 +147,12 @@ La disponibilidad se mide con un latido cada 15 segundos que también comprueba 
 
 ## Inteligencia artificial
 
-- **Prepago.** La organización compra un paquete de tokens a STUVVION. La compra es un cobro más, de la organización indicada en `AI_SELLER_ORG_ID`, y los tokens se activan solos cuando Nuvei confirma el pago.
-- **Sin saldo no hay IA.** Cada consulta aparta antes el máximo que puede gastar y al terminar cobra lo que gastó. Si no alcanza, responde 402 (`insufficient_tokens`). Si la consulta falla, no cobra.
+- **Los planes son de Manager.** El límite mensual de tokens (`ai.tokens.monthly`) sale del plan de `stuvpayments` que tenga la organización, y ahí se cobra. Solo cuentan las suscripciones activas o de prueba.
+- **Sin límite disponible no hay IA.** Cada consulta aparta antes el máximo que puede gastar y al terminar anota lo que gastó. Si no alcanza, responde 402 (`insufficient_tokens`). Si la consulta falla, no cuenta. El mes es el calendario en UTC.
+- **El consumo se reporta** a Management cada minuto (métrica `ai.tokens`), sin duplicarlo al reintentar. Necesita la migración V38 de Management.
 - **Solo lee y propone.** No puede mover dinero, anular cobros ni enviar mensajes.
 - **Datos mínimos.** El modelo no recibe el nombre, el correo ni el enlace de quien paga (salvo lo que alguien escriba en una pregunta o en el concepto), y no se guardan los textos.
 - **Las cifras no las escribe la IA.** Convierte la pregunta en un filtro; la base busca y suma, y la app muestra qué se buscó.
-- **Precios:** `AI_PACKAGES=tokens:centavos,…` con IVA incluido. Vacío: no se venden. Los propuestos están en `stuvvion-infra` (`STUVPAY_AI_PACKAGES`). Si la cuenta de Nuvei vendedora está en pruebas, los pagos de prueba también activan tokens.
 
 ## Recordatorios
 

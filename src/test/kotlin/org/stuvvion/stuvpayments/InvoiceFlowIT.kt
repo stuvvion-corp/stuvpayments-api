@@ -1,6 +1,5 @@
 package org.stuvvion.stuvpayments
 
-import java.math.BigDecimal
 import java.sql.DriverManager
 import java.time.Clock
 import java.time.Duration
@@ -24,7 +23,6 @@ import org.springframework.security.test.web.reactive.server.SecurityMockServerC
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.reactive.server.WebTestClient
-import org.stuvvion.stuvpayments.collections.api.ChargeOrder
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
 import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcCreditNoteRepository
 import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcInvoiceRepository
@@ -193,14 +191,13 @@ class InvoiceFlowIT {
         charge(buyer = """{"idType":"RUC","idNumber":"1790016919002","name":""}""").expectStatus().isBadRequest
     }
 
-    @Test fun `an organization can require the customer's identification, except in its automatic sales`() {
+    @Test fun `an organization can require the customer's identification`() {
         val earlier = charge(buyer = null).expectStatus().isCreated.json()["id"].stringValue()
         client("MEMBER").put().uri("/api/v1/charge-settings").with("""{"requireBuyer":true}""").expectStatus().isForbidden
         client().put().uri("/api/v1/charge-settings").with("""{"requireBuyer":true}""").expectStatus().isOk
         assertTrue(client("MEMBER").get().uri("/api/v1/charge-settings").exchange().expectStatus().isOk.json()["requireBuyer"].booleanValue())
         charge(buyer = null).expectStatus().isBadRequest; charge().expectStatus().isCreated
         client().get().uri("/api/v1/obligations/$earlier").exchange().expectStatus().isOk
-        runBlocking { receivables.issue(org, UUID.randomUUID().toString(), ChargeOrder("IA-${UUID.randomUUID()}", "Luz Paz", "luz@example.com", "Tokens", 575, BigDecimal(15))) }
     }
 
     companion object {

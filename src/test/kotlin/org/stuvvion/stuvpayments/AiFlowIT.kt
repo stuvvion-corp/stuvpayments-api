@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -22,6 +23,7 @@ import org.springframework.security.test.web.reactive.server.SecurityMockServerC
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.reactive.server.WebTestClient
+import org.stuvvion.stuvpayments.ai.application.TokenService
 import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiAuth
 import org.stuvvion.stuvpayments.support.TestDatabase
 import reactor.core.publisher.Mono
@@ -35,12 +37,13 @@ import tools.jackson.databind.json.JsonMapper
 @SpringBootTest
 class AiFlowIT {
     @Autowired lateinit var context: ApplicationContext
+    @Autowired lateinit var tokens: TokenService
     private val org: UUID = UUID.randomUUID()
     private lateinit var http: WebTestClient
 
     @BeforeEach fun setUp() {
         http = WebTestClient.bindToApplicationContext(context).apply(SecurityMockServerConfigurers.springSecurity()).build()
-        connect(SELLER); connect(org)
+        connect(org)
         reply = "hola"; modelStatus = 200; used = 100 to 20; prompts.clear()
     }
 
@@ -70,35 +73,37 @@ class AiFlowIT {
         ).exchange().expectStatus().isOk
 
     private fun available(of: UUID = org) = client(of).get().uri("/api/v1/ai/tokens").exchange().expectStatus().isOk.json()["available"].longValue()
-    private fun buy(of: UUID = org) = post("/api/v1/ai/tokens/purchases", """{"tokens":5000}""", of).expectStatus().isCreated.json()["paymentUrl"].stringValue()
-    private fun fund() = pay(SELLER, buy(), "5.00")
+    private fun plan(p: Pair<String, Long>?, of: UUID = org) { if (p == null) plans.remove(of.toString()) else plans[of.toString()] = p }
+    private fun fund() = plan("ACTIVE" to 5_000L)
     private fun charge(name: String = "Luz Paz", cents: Long = 11_500, due: LocalDate? = null): JsonNode = post("/api/v1/obligations",
         """{"reference":"${UUID.randomUUID()}","payerName":"$name","payerEmail":"luz@example.com","concept":"Pensión","amountCents":$cents,"vatPercent":15,"dueDate":${due?.let { "\"$it\"" }}}""").expectStatus().isCreated.json()
     private fun ask(status: Int = 200) = post("/api/v1/ai/questions", """{"question":"¿quién me debe?"}""").expectStatus().isEqualTo(status).json()
     private fun sql(q: String): Long = DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { c -> c.createStatement().executeQuery(q).use { it.next(); it.getLong(1) } }
 
-    @Test fun `tokens work only after payment, are spent by real use and leave with a refund`() {
+    @Test fun `tokens come from the plan in Management, are spent by real use and are reported there`() {
         val charge = charge()
         val reminder = "/api/v1/ai/obligations/${charge["id"].stringValue()}/reminder"
-        assertEquals("insufficient_tokens", post(reminder).expectStatus().isEqualTo(402).json()["code"].stringValue())
-        val url = buy()
-        assertEquals(0, available())
+        for (none in listOf(null, "PAST_DUE" to 5_000L, "ACTIVE" to 0L)) {
+            plan(none)
+            assertEquals("insufficient_tokens", post(reminder, of = org).expectStatus().isEqualTo(402).json()["code"].stringValue())
+        }
         assertEquals(0, prompts.size)
-        val tx = pay(SELLER, url, "5.00")
-        assertEquals(5_000, available())
 
+        plan("ACTIVE" to 5_000L)
         reply = "Hola {nombre}, tu pago está pendiente."
         val text = post(reminder, """{"tone":"FIRM"}""", role = "MEMBER").expectStatus().isOk.json()["text"].stringValue()
         assertTrue(text.startsWith("Hola Luz Paz,") && charge["paymentUrl"].stringValue() in text, text)
         assertFalse(listOf("Luz", "luz@example.com", "cobros.example.com").any { it in prompts.last() }, prompts.last())
         assertEquals(4_880, available())
+        val status = client().get().uri("/api/v1/ai/tokens").exchange().json()
+        assertEquals("5000 120", "${status["limit"].longValue()} ${status["used"].longValue()}")
 
-        val seller = client(SELLER).get().uri("/api/v1/obligations?status=PAID").exchange().json().toList().first { url.endsWith(it["paymentUrl"].stringValue().substringAfterLast('/')) }
-        assertEquals(500, seller["amountCents"].longValue())
-        notice(SELLER, tx, "x", 2, 7, "5.00")
-        assertEquals(0, available())
-        assertEquals(-120L, sql("SELECT sum(delta) FROM ai_token_entry WHERE org_id = '$org'"))
-        post(reminder).expectStatus().isEqualTo(402)
+        // Management sin la métrica registrada: se reintenta. Después se marca y no se repite.
+        fun report() = runBlocking { tokens.reportUsage() }
+        rejection = "UNKNOWN_METRIC"; report()
+        rejection = null; reports.clear(); report(); report()
+        val mine = reports.flatMap { JSON.readTree(it)["events"].toList() }.filter { it["organizationId"].stringValue() == org.toString() }
+        assertEquals("stuvpayments ai.tokens 120 tokens", mine.single().let { "${it["appKey"].stringValue()} ${it["metric"].stringValue()} ${it["quantity"].longValue()} ${it["unit"].stringValue()}" })
     }
 
     @Test fun `a failed call costs nothing`() {
@@ -117,7 +122,6 @@ class AiFlowIT {
         val codes = List(10) { pool.submit<Int> { post("/api/v1/ai/questions", """{"question":"¿quién me debe?"}""").returnResult(Void::class.java).status.value() } }.map { it.get() }
         pool.shutdown()
         assertTrue(codes.all { it == 200 || it == 402 } && 402 in codes && 200 in codes, codes.toString())
-        assertTrue(sql("SELECT sum(delta) FROM ai_token_entry WHERE org_id = '$org'") >= 0)
         assertEquals(5_000L - 700 * codes.count { it == 200 }, available())
     }
 
@@ -148,24 +152,16 @@ class AiFlowIT {
         post("/api/v1/ai/incidents/$id/explanation", of = UUID.randomUUID()).expectStatus().isNotFound
     }
 
-    @Test fun `only the owner buys and only the packages on sale`() {
-        post("/api/v1/ai/tokens/purchases", """{"tokens":5000}""", role = "MEMBER").expectStatus().isForbidden
-        post("/api/v1/ai/tokens/purchases", """{"tokens":1}""").expectStatus().isBadRequest
-        val key = UUID.randomUUID().toString()
-        fun same(of: UUID) = client(of).post().uri("/api/v1/ai/tokens/purchases").header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).bodyValue("""{"tokens":5000}""").exchange().expectStatus().isCreated.json()["paymentUrl"].stringValue()
-        val first = same(org)
-        assertEquals(first, same(org))
-        assertFalse(first == same(UUID.randomUUID()))
-    }
-
     companion object {
         private const val KEY = "clave-secreta"
         private const val PUBLIC = "https://cobros.example.com"
-        private val SELLER: UUID = UUID.randomUUID()
-        private val JSON = JsonMapper()
+                private val JSON = JsonMapper()
         private val counter = AtomicInteger()
         private val orders = CopyOnWriteArrayList<String>()
         private val prompts = CopyOnWriteArrayList<String>()
+        private val reports = CopyOnWriteArrayList<String>()
+        private val plans = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+        @Volatile private var rejection: String? = null
         @Volatile private var reply = ""
         @Volatile private var modelStatus = 200
         @Volatile private var used = 0 to 0
@@ -174,6 +170,19 @@ class AiFlowIT {
         private val server = HttpServer.create().port(0).protocol(HttpProtocol.HTTP11, HttpProtocol.H2C).route { r ->
             r.post("/linktopay/init_order/") { req, res ->
                 req.receive().aggregate().asString().flatMap { orders += it; res.sendString(Mono.just("""{"data":{"payment":{"payment_url":"https://link.example.com/abc"}}}""")).then() }
+            }
+            r.post("/api/v1/oauth/token") { _, res -> res.sendString(Mono.just("""{"access_token":"svc","expires_in":300}""")).then() }
+            r.get("/api/v1/organizations/{id}/entitlements") { req, res ->
+                val p = plans[req.param("id")]
+                if (p == null) res.status(404).send()
+                else res.sendString(Mono.just("""{"status":"${p.first}","grants":[{"key":"ai.tokens.monthly","intValue":${p.second}}]}""")).then()
+            }
+            r.post("/api/v1/usage/events") { req, res ->
+                req.receive().aggregate().asString().flatMap { body ->
+                    reports += body
+                    val rejected = rejection?.let { code -> JSON.readTree(body)["events"].toList().joinToString(",") { """{"index":0,"eventId":"${it["eventId"].stringValue()}","code":"$code"}""" } }.orEmpty()
+                    res.sendString(Mono.just("""{"accepted":0,"duplicates":0,"rejected":[$rejected]}""")).then()
+                }
             }
             r.post("/model/{id}/converse") { req, res ->
                 req.receive().aggregate().asString().flatMap { body ->
@@ -199,8 +208,9 @@ class AiFlowIT {
             registry.add("CREDENTIALS_KEY") { "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=" }
             registry.add("NUVEI_TEST_URL") { "http://localhost:${server.port()}" }
             registry.add("stuvpayments.ai.endpoint") { "http://localhost:${server.port()}" }
-            registry.add("AI_SELLER_ORG_ID") { SELLER.toString() }
-            registry.add("AI_PACKAGES") { "5000:500, 20000:1500" }
+            registry.add("MANAGEMENT_URL") { "http://localhost:${server.port()}" }
+            registry.add("MANAGEMENT_CLIENT_ID") { "stuvvion-stuvpayments" }
+            registry.add("MANAGEMENT_CLIENT_SECRET") { "secreto" }
         }
     }
 }
