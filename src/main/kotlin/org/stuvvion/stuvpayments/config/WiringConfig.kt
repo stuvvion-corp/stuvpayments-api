@@ -16,7 +16,7 @@ import org.stuvvion.stuvpayments.access.adapter.R2dbcAccessRepository
 import org.stuvvion.stuvpayments.access.adapter.R2dbcApiKeyRepository
 import org.stuvvion.stuvpayments.access.application.AccessService
 import org.stuvvion.stuvpayments.access.application.ApiKeyService
-import org.stuvvion.stuvpayments.accounts.adapter.AesGcmSecretCipher
+import org.stuvvion.stuvpayments.shared.adapter.AesGcmSecretCipher
 import org.stuvvion.stuvpayments.accounts.adapter.R2dbcNuveiAccountRepository
 import org.stuvvion.stuvpayments.accounts.application.NuveiAccountService
 import org.stuvvion.stuvpayments.ai.adapter.BedrockTextModel
@@ -32,7 +32,11 @@ import org.stuvvion.stuvpayments.audit.application.AuditService
 import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiGateway
 import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiUrls
 import org.stuvvion.stuvpayments.collections.adapter.persistence.R2dbcCollectionRepository
+import org.stuvvion.stuvpayments.collections.adapter.persistence.R2dbcPersonalDataRepository
+import org.stuvvion.stuvpayments.collections.adapter.web.PersonalDataScheduler
+import org.stuvvion.stuvpayments.collections.api.PersonalDataHolder
 import org.stuvvion.stuvpayments.collections.api.ReceivableListener
+import org.stuvvion.stuvpayments.collections.application.PersonalDataService
 import org.stuvvion.stuvpayments.collections.application.LinkGateway
 import org.stuvvion.stuvpayments.collections.application.NoticeVerifier
 import org.stuvvion.stuvpayments.collections.application.ObligationService
@@ -58,9 +62,15 @@ import org.stuvvion.stuvpayments.reminders.application.ReminderService
 import org.stuvvion.stuvpayments.settlements.adapter.R2dbcSettlementRepository
 import org.stuvvion.stuvpayments.settlements.application.SettlementService
 import org.stuvvion.stuvpayments.shared.adapter.R2dbcTransactionRunner
+import org.stuvvion.stuvpayments.shared.application.SecretCipher
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
 import org.stuvvion.stuvpayments.signatures.adapter.R2dbcSignatureRepository
 import org.stuvvion.stuvpayments.signatures.application.SignatureService
+import org.stuvvion.stuvpayments.webhooks.adapter.HttpWebhookSender
+import org.stuvvion.stuvpayments.webhooks.adapter.R2dbcWebhookRepository
+import org.stuvvion.stuvpayments.webhooks.adapter.WebhookScheduler
+import org.stuvvion.stuvpayments.webhooks.application.WebhookQueue
+import org.stuvvion.stuvpayments.webhooks.application.WebhookService
 import reactor.netty.http.client.HttpClient
 
 @Configuration
@@ -69,8 +79,8 @@ class WiringConfig {
     @Bean fun clock(): Clock = Clock.systemUTC()
     @Bean fun transactionRunner(op: TransactionalOperator): TransactionRunner = R2dbcTransactionRunner(op)
 
-    @Bean fun nuveiAccountService(db: DatabaseClient, clock: Clock, @Value("\${stuvpayments.credentials-key}") key: String) =
-        NuveiAccountService(R2dbcNuveiAccountRepository(db), AesGcmSecretCipher(key), clock)
+    @Bean fun secretCipher(@Value("\${stuvpayments.credentials-key}") key: String): SecretCipher = AesGcmSecretCipher(key)
+    @Bean fun nuveiAccountService(db: DatabaseClient, clock: Clock, cipher: SecretCipher) = NuveiAccountService(R2dbcNuveiAccountRepository(db), cipher, clock)
 
     /** Reactor Netty reenvía por su cuenta una petición si la conexión se corta: aquí crearía un segundo enlace o repetiría un reembolso. */
     @Bean fun nuveiGateway(
@@ -129,6 +139,14 @@ class WiringConfig {
     @Bean fun invoicingService(db: DatabaseClient, receivables: ReceivablesFacade, issuer: InvoiceIssuer, tx: TransactionRunner, clock: Clock) =
         InvoicingService(R2dbcInvoiceRepository(db), receivables, issuer, tx, clock)
     @Bean fun invoiceScheduler(invoicing: InvoicingService) = InvoiceScheduler(invoicing)
+
+    @Bean fun webhookQueue(db: DatabaseClient) = WebhookQueue(R2dbcWebhookRepository(db))
+    @Bean fun webhookService(db: DatabaseClient, builder: WebClient.Builder, cipher: SecretCipher, clock: Clock, @Value("\${stuvpayments.webhooks.allow-local}") allowLocal: Boolean) =
+        WebhookService(R2dbcWebhookRepository(db), HttpWebhookSender(builder.clone(), allowLocal), cipher, clock, allowLocal)
+    @Bean fun webhookScheduler(webhooks: WebhookService) = WebhookScheduler(webhooks)
+
+    @Bean fun personalDataService(db: DatabaseClient, holders: List<PersonalDataHolder>, tx: TransactionRunner, clock: Clock) = PersonalDataService(R2dbcPersonalDataRepository(db), holders, tx, clock)
+    @Bean fun personalDataScheduler(personal: PersonalDataService) = PersonalDataScheduler(personal)
 
     @Bean fun reminderScheduler(reminders: ReminderService) = ReminderScheduler(reminders)
 }

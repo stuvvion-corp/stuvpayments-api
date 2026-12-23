@@ -53,6 +53,8 @@ class R2dbcReminderRepository(private val db: DatabaseClient) : ReminderReposito
         db.sql("SELECT count(*) AS n FROM reminder WHERE obligation_id = :id AND offset_day IS NULL AND created_at > :since AND status <> 'FAILED'")
             .bind("id", obligationId).bind("since", since.utc()).map { r, _ -> r.long("n").toInt() }.awaitOne()
 
+    override suspend fun eraseRecipient(obligationId: UUID) { db.sql("UPDATE reminder SET recipient = '' WHERE obligation_id = :id").bind("id", obligationId).fetch().awaitRowsUpdated() }
+
     override suspend fun lock(obligationId: UUID) {
         db.sql("SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(:key, 0))").bind("key", "reminder:$obligationId").map { _, _ -> true }.awaitOneOrNull()
     }

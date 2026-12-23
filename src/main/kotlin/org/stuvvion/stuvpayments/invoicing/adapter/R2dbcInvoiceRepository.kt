@@ -67,6 +67,11 @@ class R2dbcInvoiceRepository(private val db: DatabaseClient) : InvoiceRepository
         db.sql("UPDATE invoice SET credit_note = :number, updated_at = :at WHERE payment_id = :id AND credit_note IS NULL").bind("number", number).bind("at", at.utc()).bind("id", paymentId).fetch().awaitRowsUpdated()
     }
 
+    override suspend fun erase(obligationId: UUID, complete: Boolean) {
+        val names = if (complete) ", payer_name = 'Datos eliminados', reference = 'ELIMINADO-' || obligation_id, last_error = NULL" else ""
+        db.sql("UPDATE invoice SET request = CASE WHEN status = 'PENDING' THEN request END$names WHERE obligation_id = :id").bind("id", obligationId).fetch().awaitRowsUpdated()
+    }
+
     override suspend fun attention(organizationId: UUID, limit: Int): List<Invoice> = db.sql(
         """SELECT * FROM invoice WHERE org_id = :org AND refunded_at IS NULL AND status IN ('NEEDS_DATA','REJECTED')
            UNION ALL SELECT * FROM invoice WHERE org_id = :org AND status = 'AUTHORIZED' AND refunded_at IS NOT NULL AND credit_note IS NULL

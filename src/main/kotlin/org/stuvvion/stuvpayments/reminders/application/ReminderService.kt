@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.slf4j.LoggerFactory
 import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.collections.api.PersonalDataHolder
 import org.stuvvion.stuvpayments.collections.api.ReceivableBrief
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
 import org.stuvvion.stuvpayments.reminders.domain.Reminder
@@ -41,6 +42,8 @@ interface ReminderRepository {
     suspend fun finish(id: UUID, status: ReminderStatus, at: Instant)
     suspend fun list(organizationId: UUID, obligationId: UUID): List<Reminder>
     suspend fun manualSince(obligationId: UUID, since: Instant): Int
+    /** Quita el correo de los ya enviados. */
+    suspend fun eraseRecipient(obligationId: UUID)
     /** Serializa los envíos manuales de un cobro. */
     suspend fun lock(obligationId: UUID)
 }
@@ -49,12 +52,13 @@ class ReminderService(
     private val repo: ReminderRepository, private val receivables: ReceivablesApi, private val accounts: NuveiAccountsApi, private val mail: MailSender, private val tx: TransactionRunner, private val clock: Clock,
     /** Entre correos automáticos: Resend limita las peticiones por segundo de toda la cuenta. */
     private val pause: Duration = Duration.ofMillis(600),
-) {
+) : PersonalDataHolder {
     private val log = LoggerFactory.getLogger(javaClass)
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
     val mailConfigured get() = mail.configured
 
     suspend fun rule(organizationId: UUID): ReminderRule? = repo.rule(organizationId)
+    override suspend fun erase(obligationId: UUID, complete: Boolean) = repo.eraseRecipient(obligationId)
 
     suspend fun save(rule: ReminderRule): ReminderRule = ReminderRule.validated(rule.copy(updatedAt = now())).also {
         if (it.enabled && !mail.configured) throw ConflictException("email is not configured")

@@ -8,6 +8,7 @@ import java.util.UUID
 import org.stuvvion.stuvpayments.access.api.MemberAccessApi
 import org.stuvvion.stuvpayments.access.domain.AccessSchedule
 import org.stuvvion.stuvpayments.access.domain.AccessWindow
+import org.stuvvion.stuvpayments.access.domain.MemberMark
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 
 interface AccessRepository {
@@ -16,9 +17,9 @@ interface AccessRepository {
     suspend fun all(organizationId: UUID): List<AccessSchedule>
     suspend fun save(schedule: AccessSchedule)
     suspend fun remove(organizationId: UUID, userId: String?, by: String, at: Instant)
-    suspend fun readOnly(organizationId: UUID, userId: String): Boolean
-    suspend fun readOnlyMembers(organizationId: UUID): List<String>
-    suspend fun setReadOnly(organizationId: UUID, userId: String, readOnly: Boolean, by: String, at: Instant)
+    suspend fun has(organizationId: UUID, userId: String, mark: MemberMark): Boolean
+    suspend fun marked(organizationId: UUID, mark: MemberMark): List<String>
+    suspend fun mark(organizationId: UUID, userId: String, mark: MemberMark, on: Boolean, by: String, at: Instant)
 }
 
 class AccessService(private val repo: AccessRepository, private val clock: Clock) : MemberAccessApi {
@@ -26,11 +27,12 @@ class AccessService(private val repo: AccessRepository, private val clock: Clock
     suspend fun allowed(organizationId: UUID, userId: String): Boolean = repo.effective(organizationId, userId)?.allows(clock.instant()) ?: true
     suspend fun all(organizationId: UUID): List<AccessSchedule> = repo.all(organizationId)
 
-    override suspend fun readOnly(organizationId: UUID, userId: String): Boolean = repo.readOnly(organizationId, userId)
-    suspend fun readOnlyMembers(organizationId: UUID): List<String> = repo.readOnlyMembers(organizationId)
-    suspend fun setReadOnly(organizationId: UUID, userId: String, readOnly: Boolean, by: String) {
+    override suspend fun readOnly(organizationId: UUID, userId: String): Boolean = has(organizationId, userId, MemberMark.READ_ONLY)
+    suspend fun has(organizationId: UUID, userId: String, mark: MemberMark): Boolean = repo.has(organizationId, userId, mark)
+    suspend fun marked(organizationId: UUID, mark: MemberMark): List<String> = repo.marked(organizationId, mark)
+    suspend fun mark(organizationId: UUID, userId: String, mark: MemberMark, on: Boolean, by: String) {
         if (userId.isBlank() || userId.length > 100) throw InvalidInputException("userId is not valid")
-        repo.setReadOnly(organizationId, userId, readOnly, by, clock.instant().truncatedTo(ChronoUnit.MICROS))
+        repo.mark(organizationId, userId, mark, on, by, clock.instant().truncatedTo(ChronoUnit.MICROS))
     }
 
     /** Sin regla propia, a la persona se le aplica la general; sin regla general no hay restricción. */

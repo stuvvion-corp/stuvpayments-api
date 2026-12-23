@@ -27,12 +27,12 @@ class ApiKeyService(private val repo: ApiKeyRepository, private val clock: Clock
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
     /** El secreto se entrega una sola vez. */
-    suspend fun create(organizationId: UUID, name: String, by: String): NewApiKey {
+    suspend fun create(organizationId: UUID, name: String, canRecordPayments: Boolean, by: String): NewApiKey {
         val clean = name.trim()
         if (clean.length !in 3..60 || clean.any { it.isISOControl() }) throw InvalidInputException("name must have 3-60 characters")
         if (repo.all(organizationId).count { it.revokedAt == null } >= MAX_ACTIVE) throw ConflictException("too many active API keys")
         val secret = PREFIX + ByteArray(32).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
-        val key = ApiKey(UUID.randomUUID(), organizationId, clean, secret.take(PREFIX.length + 6), by, now(), null)
+        val key = ApiKey(UUID.randomUUID(), organizationId, clean, secret.take(PREFIX.length + 6), by, now(), null, canRecordPayments)
         repo.insert(key, hash(secret))
         return NewApiKey(key, secret)
     }

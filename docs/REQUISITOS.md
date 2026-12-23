@@ -16,11 +16,12 @@ Actualizado el 23 de diciembre de 2026.
 | Recordatorios automáticos por correo | Hecho. Falta probar con el correo real |
 | Cobro real con Nuvei | Pendiente: nunca se ha ejecutado contra Nuvei, ni en pruebas |
 | Reembolsos | Hecho, solo del total. Falta probarlo con Nuvei |
-| Pagos en caja (efectivo, transferencia) | Hecho |
+| Pagos en caja (efectivo, transferencia) | Hecho. Solo los registra quien el propietario autoriza |
 | Bitácora con usuario, hora e IP, y personas de solo lectura | Hecho |
 | Cierre diario con hora de corte, y reportes descargables | Hecho |
-| API para que una entidad consulte deudas y registre pagos | Hecho. Falta avisarle automáticamente cuando se paga |
-| Facturación electrónica del cobro | Pendiente |
+| API para que una entidad consulte deudas y registre pagos | Hecho, con aviso firmado cuando se paga o se devuelve |
+| Factura electrónica de cada pago | Hecho, por STUVVION Facturación. Falta probarla con el sistema real y el ambiente de pruebas del SRI. La nota de crédito de una devolución se emite a mano |
+| Eliminar datos personales a pedido | Hecho, conservando siete años lo que respalda un pago. Falta que un abogado confirme el criterio |
 
 ## Decisiones
 

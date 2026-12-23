@@ -330,11 +330,12 @@ class CollectFlowIT {
     }
 
     // ---- pagos en caja ----
+    private fun cashier(on: Boolean) = client().put().uri("/api/v1/access/cashiers/ana").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"allowed":$on}""").exchange().expectStatus().isNoContent
     private fun direct(d: Debt, body: String = """{"channel":"CASH","amountCents":11500,"receipt":"R-77"}""") =
         client(role = "MEMBER").post().uri("/api/v1/obligations/${d.id}/payments").contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange()
 
     @Test fun `a cash payment is recorded once and never waits for Nuvei`() {
-        val d = Debt(); val ref = d.open()
+        cashier(true); val d = Debt(); val ref = d.open()
         direct(d, """{"channel":"CASH","amountCents":1}""").expectStatus().isBadRequest
         direct(d, """{"channel":"CARD","amountCents":11500}""").expectStatus().isBadRequest
         val pool = Executors.newFixedThreadPool(5)
@@ -353,11 +354,21 @@ class CollectFlowIT {
         assertEquals("REFUNDED", d.status()); assertEquals(0L, balances()["CLIENT_DIRECT"]); assertEquals(asked, refundsAsked.size)
     }
 
+    @Test fun `an operator records payments only if the owner authorized it`() {
+        val d = Debt()
+        assertEquals("not_cashier", direct(d).expectStatus().isForbidden.json()["code"].stringValue())
+        assertFalse(client(role = "MEMBER").get().uri("/api/v1/access/me").exchange().json()["canRecordPayments"].booleanValue())
+        client(role = "MEMBER").put().uri("/api/v1/access/cashiers/ana").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"allowed":true}""").exchange().expectStatus().isForbidden
+        cashier(true); assertEquals("ana", client().get().uri("/api/v1/access/cashiers").exchange().json()[0].stringValue())
+        direct(d).expectStatus().isCreated
+        cashier(false); direct(Debt()).expectStatus().isForbidden
+    }
+
     // ---- control ----
     @Test fun `the calendar decides the accounting day and the reports add up`() {
         val body = """{"cutoff":"00:00","skipWeekends":false,"holidays":[]}"""
         fun save(role: String) = client(role = role).put().uri("/api/v1/collection-calendar").contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange()
-        direct(Debt()).expectStatus().isCreated
+        cashier(true); direct(Debt()).expectStatus().isCreated
         save("MEMBER").expectStatus().isForbidden; save("OWNER").expectStatus().isOk
         val today = java.time.LocalDate.now(java.time.ZoneId.of("America/Guayaquil")); val next = today.plusDays(1)
         val card = Debt(); notice(tx(), card.open()); refund(card).expectStatus().isOk
@@ -403,7 +414,7 @@ class CollectFlowIT {
 
     // ---- claves de API ----
     @Test fun `another system can only charge and read with its key until it is revoked`() {
-        fun create(role: String) = client(role = role).post().uri("/api/v1/api-keys").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"name":"Sistema municipal"}""").exchange()
+        fun create(role: String, payments: Boolean = true) = client(role = role).post().uri("/api/v1/api-keys").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"name":"Sistema municipal","canRecordPayments":$payments}""").exchange()
         create("MEMBER").expectStatus().isForbidden
         val key = create("OWNER").expectStatus().isCreated.json()
         val secret = key["secret"].stringValue()
@@ -413,7 +424,9 @@ class CollectFlowIT {
         val get = HttpMethod.GET; val post = HttpMethod.POST
         val debt = call(post, "/api/v1/obligations", """{"reference":"PREDIO-1","payerName":"Luz","payerEmail":"l@x.ec","concept":"Predio","amountCents":500,"vatPercent":0}""").expectStatus().isCreated.json()
         assertEquals(debt["id"], call(get, "/api/v1/obligations?reference=PREDIO-1").expectStatus().isOk.json()[0]["id"])
-        call(post, "/api/v1/obligations/${debt["id"].stringValue()}/payments", """{"channel":"OTHER","amountCents":500}""").expectStatus().isCreated
+        val payment = """{"channel":"OTHER","amountCents":500}"""
+        call(post, "/api/v1/obligations/${debt["id"].stringValue()}/payments", payment, create("OWNER", false).json()["secret"].stringValue()).expectStatus().isForbidden
+        call(post, "/api/v1/obligations/${debt["id"].stringValue()}/payments", payment).expectStatus().isCreated
         for (u in listOf("/api/v1/audit", "/api/v1/nuvei-account", "/api/v1/api-keys", "/api/v1/ai/tokens")) call(get, u).expectStatus().isForbidden
         call(post, "/api/v1/obligations/${debt["id"].stringValue()}/cancel").expectStatus().isForbidden
         call(get, "/api/v1/obligations", with = "stpv_no").expectStatus().isUnauthorized

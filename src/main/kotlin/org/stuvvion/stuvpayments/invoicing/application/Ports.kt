@@ -23,6 +23,8 @@ interface InvoiceRepository {
     /** Anota la devolución. Si aún no se había enviado, la cancela. */
     suspend fun refunded(obligationId: UUID, at: Instant)
     suspend fun setCreditNote(paymentId: UUID, number: String, at: Instant)
+    /** Vacía la solicitud guardada, que lleva los datos del cliente, salvo si todavía se está emitiendo. Con [complete], también el nombre y la referencia. */
+    suspend fun erase(obligationId: UUID, complete: Boolean)
     /** Las que necesitan que alguien haga algo, de la más reciente a la más antigua. */
     suspend fun attention(organizationId: UUID, limit: Int): List<Invoice>
 }

@@ -1,11 +1,11 @@
-package org.stuvvion.stuvpayments.accounts.adapter
+package org.stuvvion.stuvpayments.shared.adapter
 
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import org.stuvvion.stuvpayments.accounts.application.SecretCipher
+import org.stuvvion.stuvpayments.shared.application.SecretCipher
 
 /** AES-256-GCM con IV aleatorio por valor. Formato: base64(iv || cifrado+tag). La clave vive en el entorno, nunca en la base de datos. */
 class AesGcmSecretCipher(masterKeyBase64: String) : SecretCipher {

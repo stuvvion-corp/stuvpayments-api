@@ -14,6 +14,7 @@ import org.springframework.r2dbc.core.flow
 import org.stuvvion.stuvpayments.access.application.AccessRepository
 import org.stuvvion.stuvpayments.access.domain.AccessSchedule
 import org.stuvvion.stuvpayments.access.domain.AccessWindow
+import org.stuvvion.stuvpayments.access.domain.MemberMark
 import org.stuvvion.stuvpayments.shared.adapter.*
 
 class R2dbcAccessRepository(private val db: DatabaseClient) : AccessRepository {
@@ -37,18 +38,20 @@ class R2dbcAccessRepository(private val db: DatabaseClient) : AccessRepository {
             .bind("by", by).bind("at", at.utc()).bind("org", organizationId).bind("user", userId ?: "*").fetch().awaitRowsUpdated()
     }
 
-    override suspend fun readOnly(organizationId: UUID, userId: String): Boolean =
-        db.sql("SELECT active FROM read_only_member WHERE org_id = :org AND user_id = :user").bind("org", organizationId).bind("user", userId).map { r, _ -> r.bool("active") }.awaitOneOrNull() ?: false
+    override suspend fun has(organizationId: UUID, userId: String, mark: MemberMark): Boolean =
+        db.sql("SELECT active FROM ${mark.table()} WHERE org_id = :org AND user_id = :user").bind("org", organizationId).bind("user", userId).map { r, _ -> r.bool("active") }.awaitOneOrNull() ?: false
 
-    override suspend fun readOnlyMembers(organizationId: UUID): List<String> =
-        db.sql("SELECT user_id FROM read_only_member WHERE org_id = :org AND active ORDER BY user_id").bind("org", organizationId).map { r, _ -> r.text("user_id") }.flow().toList()
+    override suspend fun marked(organizationId: UUID, mark: MemberMark): List<String> =
+        db.sql("SELECT user_id FROM ${mark.table()} WHERE org_id = :org AND active ORDER BY user_id").bind("org", organizationId).map { r, _ -> r.text("user_id") }.flow().toList()
 
-    override suspend fun setReadOnly(organizationId: UUID, userId: String, readOnly: Boolean, by: String, at: Instant) {
+    override suspend fun mark(organizationId: UUID, userId: String, mark: MemberMark, on: Boolean, by: String, at: Instant) {
         db.sql(
-            """INSERT INTO read_only_member (org_id, user_id, active, updated_by, updated_at) VALUES (:org, :user, :active, :by, :at)
+            """INSERT INTO ${mark.table()} (org_id, user_id, active, updated_by, updated_at) VALUES (:org, :user, :active, :by, :at)
                ON CONFLICT (org_id, user_id) DO UPDATE SET active = excluded.active, updated_by = excluded.updated_by, updated_at = excluded.updated_at""",
-        ).bind("org", organizationId).bind("user", userId).bind("active", readOnly).bind("by", by).bind("at", at.utc()).fetch().awaitRowsUpdated()
+        ).bind("org", organizationId).bind("user", userId).bind("active", on).bind("by", by).bind("at", at.utc()).fetch().awaitRowsUpdated()
     }
+
+    private fun MemberMark.table() = when (this) { MemberMark.READ_ONLY -> "read_only_member"; MemberMark.CASHIER -> "cashier_member" }
 
     private fun Readable.schedule() = AccessSchedule(
         uuid("org_id"), text("user_id").takeIf { it != "*" }, ZoneId.of(text("time_zone")),

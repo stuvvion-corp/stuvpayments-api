@@ -80,14 +80,18 @@ class PaymentService(
     /** Quien llama ya bloqueó la transacción con [CollectionRepository.lockTransaction]. */
     private suspend fun reverse(org: UUID, providerTx: String, now: Instant) {
         val seen = repo.paymentByTx(org, providerTx) ?: return
-        repo.lockObligation(seen.obligationId)
+        val o = repo.lockObligation(seen.obligationId)!!
         if (seen.status == PaymentStatus.REVERSED) return
         repo.reversePayment(seen.id, now, day(org, now))
         ledger.post(org, EntryKind.PAYMENT_REVERSED, seen.id, now, listOf(
             Posting(if (seen.excess) LedgerAccount.PAYER_CREDIT else LedgerAccount.REFUNDS, seen.amountCents),
             Posting(if (seen.channel == PaymentChannel.CARD) LedgerAccount.PROVIDER_RECEIVABLE else LedgerAccount.CLIENT_DIRECT, -seen.amountCents),
         ))
-        if (!seen.excess) { repo.setStatus(seen.obligationId, ObligationStatus.REFUNDED, now); listeners.forEach { it.refunded(seen.obligationId, now) } }
+        if (!seen.excess) {
+            repo.setStatus(seen.obligationId, ObligationStatus.REFUNDED, now)
+            val refunded = event(o, seen, now)
+            listeners.forEach { it.refunded(refunded) }
+        }
     }
 
     /** Registra un cobro hecho fuera de Nuvei. Si alguien estaba pagando con tarjeta a la vez, ese segundo pago queda como pago de más. */
@@ -147,9 +151,11 @@ class PaymentService(
     }
 
     private suspend fun announce(o: Obligation, p: Payment) {
-        val paid = PaidReceivable(o.organizationId, o.id, p.id, o.reference, o.payerName, p.amountCents, p.channel.name, p.approvedAt)
+        val paid = event(o, p, p.approvedAt)
         listeners.forEach { it.paid(paid) }
     }
+
+    private fun event(o: Obligation, p: Payment, at: Instant) = PaidReceivable(o.organizationId, o.id, p.id, o.reference, o.payerName, p.amountCents, p.channel.name, at)
 
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
     private suspend fun day(org: UUID, at: Instant) = (repo.calendar(org) ?: CollectionCalendar()).dayOf(at)

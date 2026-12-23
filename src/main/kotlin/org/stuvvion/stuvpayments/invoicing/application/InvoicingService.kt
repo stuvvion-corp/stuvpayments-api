@@ -2,13 +2,13 @@ package org.stuvvion.stuvpayments.invoicing.application
 
 import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 import org.stuvvion.stuvpayments.collections.api.Buyer
 import org.stuvvion.stuvpayments.collections.api.PaidReceivable
+import org.stuvvion.stuvpayments.collections.api.PersonalDataHolder
 import org.stuvvion.stuvpayments.collections.api.ReceivableListener
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
 import org.stuvvion.stuvpayments.invoicing.domain.Invoice
@@ -22,13 +22,14 @@ import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 
 /** Anota en la cola la factura de cada pago. No depende de los cobros, que lo llaman a él. */
-class InvoiceQueue(private val repo: InvoiceRepository, private val issuer: InvoiceIssuer) : ReceivableListener {
+class InvoiceQueue(private val repo: InvoiceRepository, private val issuer: InvoiceIssuer) : ReceivableListener, PersonalDataHolder {
     override suspend fun paid(payment: PaidReceivable) {
         if (!issuer.configured || repo.settings(payment.organizationId)?.enabled != true) return
         repo.insert(Invoice(payment.paymentId, payment.organizationId, payment.obligationId, payment.reference, payment.payerName, payment.amountCents, payment.channel, payment.at))
     }
 
-    override suspend fun refunded(obligationId: UUID, at: Instant) = repo.refunded(obligationId, at)
+    override suspend fun refunded(payment: PaidReceivable) = repo.refunded(payment.obligationId, payment.at)
+    override suspend fun erase(obligationId: UUID, complete: Boolean) = repo.erase(obligationId, complete)
 }
 
 /** Factura electrónica de cada pago, a nombre de la organización que cobra. */

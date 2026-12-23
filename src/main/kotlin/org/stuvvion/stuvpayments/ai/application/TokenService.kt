@@ -55,7 +55,7 @@ class TokenService(private val repo: TokenRepository, private val shop: TokenSho
     override suspend fun paid(payment: PaidReceivable) { repo.purchase(payment.obligationId)?.let { repo.insertEntry(it.organizationId, EntryKind.PURCHASE, payment.obligationId, it.tokens, payment.at) } }
 
     /** Si ya se gastaron, el saldo queda negativo y la próxima compra lo cubre primero. */
-    override suspend fun refunded(obligationId: UUID, at: Instant) { repo.purchase(obligationId)?.let { repo.insertEntry(it.organizationId, EntryKind.REFUND, obligationId, -it.tokens, at) } }
+    override suspend fun refunded(payment: PaidReceivable) { repo.purchase(payment.obligationId)?.let { repo.insertEntry(it.organizationId, EntryKind.REFUND, payment.obligationId, -it.tokens, payment.at) } }
 
     /**
      * Aparta el máximo que la consulta puede gastar, la ejecuta y cobra lo que gastó de verdad. Si falla, no cobra nada.

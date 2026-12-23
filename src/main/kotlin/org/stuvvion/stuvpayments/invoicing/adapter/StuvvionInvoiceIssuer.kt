@@ -43,7 +43,7 @@ class StuvvionInvoiceIssuer(private val web: WebClient, private val url: String,
             put("issueDate", draft.issueDate.toString())
             putJsonObject("buyer") {
                 put("idType", when (b?.idType) { BuyerIdType.RUC -> "04"; BuyerIdType.CEDULA -> "05"; BuyerIdType.PASSPORT -> "06"; BuyerIdType.FOREIGN -> "08"; null -> "07" })
-                put("id", b?.idNumber ?: "9999999999999"); put("name", b?.name ?: "CONSUMIDOR FINAL"); b?.address?.let { put("address", it) }; put("email", draft.email)
+                put("id", b?.idNumber ?: "9999999999999"); put("name", b?.name ?: "CONSUMIDOR FINAL"); b?.address?.let { put("address", it) }; if (draft.email.isNotEmpty()) put("email", draft.email)
             }
             putJsonArray("lines") {
                 addJsonObject { put("mainCode", draft.reference.take(25)); put("description", draft.description); put("quantity", "1"); put("unitPrice", money(draft.amount.netCents)); put("vat", vat) }
