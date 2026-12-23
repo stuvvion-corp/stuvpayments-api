@@ -12,10 +12,10 @@ import org.stuvvion.stuvpayments.collections.application.PersonalRecord
 import org.stuvvion.stuvpayments.shared.adapter.*
 
 class R2dbcPersonalDataRepository(private val db: DatabaseClient) : PersonalDataRepository {
-    override suspend fun find(organizationId: UUID, identifier: String): List<PersonalRecord> = db.sql(
+    override suspend fun find(organizationId: UUID, identifier: String, also: Collection<UUID>): List<PersonalRecord> = db.sql(
         """SELECT o.id, o.status, (SELECT max(greatest(p.approved_at, p.reversed_at, p.settled_at) AT TIME ZONE 'America/Guayaquil')::date FROM payment p WHERE p.obligation_id = o.id) AS last_movement
-             FROM obligation o WHERE o.org_id = :org AND (lower(o.payer_email) = lower(:identifier) OR o.buyer_id = upper(:identifier)) AND o.erased_at IS NULL FOR UPDATE OF o""",
-    ).bind("org", organizationId).bind("identifier", identifier).map { r, _ -> PersonalRecord(r.uuid("id"), r.text("status") == "PENDING", r.get("last_movement", LocalDate::class.java)) }.flow().toList()
+             FROM obligation o WHERE o.org_id = :org AND (lower(o.payer_email) = lower(:identifier) OR o.buyer_id = upper(:identifier) OR o.id = ANY(:also)) AND o.erased_at IS NULL FOR UPDATE OF o""",
+    ).bind("org", organizationId).bind("identifier", identifier).bind("also", also.toTypedArray()).map { r, _ -> PersonalRecord(r.uuid("id"), r.text("status") == "PENDING", r.get("last_movement", LocalDate::class.java)) }.flow().toList()
 
     /** La referencia y el concepto los escribe la organización y pueden llevar una cédula o un nombre. */
     override suspend fun eraseAll(obligationId: UUID, at: Instant) {

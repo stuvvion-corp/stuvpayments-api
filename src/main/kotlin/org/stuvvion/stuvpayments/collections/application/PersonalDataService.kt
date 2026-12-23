@@ -14,8 +14,8 @@ import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 class PersonalRecord(val obligationId: UUID, val pending: Boolean, val lastMovement: LocalDate?)
 
 interface PersonalDataRepository {
-    /** Cobros sin eliminar con ese correo o ese número de identificación. Bloquea las filas si hay transacción. */
-    suspend fun find(organizationId: UUID, identifier: String): List<PersonalRecord>
+    /** Cobros sin eliminar con ese correo o ese número de identificación, más los de [also]. Bloquea las filas si hay transacción. */
+    suspend fun find(organizationId: UUID, identifier: String, also: Collection<UUID>): List<PersonalRecord>
     suspend fun eraseAll(obligationId: UUID, at: Instant)
     suspend fun eraseContact(obligationId: UUID, eraseOn: LocalDate)
     /** Cobros cuya fecha de conservación ya pasó. */
@@ -33,12 +33,12 @@ class PersonalDataService(private val repo: PersonalDataRepository, private val 
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
     /** Lo que haría [erase], sin hacerlo. */
-    suspend fun preview(organizationId: UUID, identifier: String): ErasureSummary = summary(repo.find(organizationId, clean(identifier)))
+    suspend fun preview(organizationId: UUID, identifier: String): ErasureSummary = summary(find(organizationId, clean(identifier)))
 
     suspend fun erase(organizationId: UUID, identifier: String): ErasureSummary {
         val id = clean(identifier)
         return tx.inTransaction {
-            val records = repo.find(organizationId, id)
+            val records = find(organizationId, id)
             for (r in records) when {
                 r.pending -> Unit
                 keep(r) -> { repo.eraseContact(r.obligationId, r.lastMovement!!.plusYears(RETENTION_YEARS)); holders.forEach { it.erase(r.obligationId, false) } }
@@ -57,6 +57,7 @@ class PersonalDataService(private val repo: PersonalDataRepository, private val 
         } while (page.size == PAGE)
     }
 
+    private suspend fun find(organizationId: UUID, identifier: String) = repo.find(organizationId, identifier, holders.flatMap { it.holding(organizationId, identifier) })
     private suspend fun eraseAll(id: UUID) { repo.eraseAll(id, now()); holders.forEach { it.erase(id, true) } }
 
     private fun keep(r: PersonalRecord) = r.lastMovement != null && r.lastMovement.plusYears(RETENTION_YEARS) > EcuadorTime.local(now()).toLocalDate()

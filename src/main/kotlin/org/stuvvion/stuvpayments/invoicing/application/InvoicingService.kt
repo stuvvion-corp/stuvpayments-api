@@ -75,15 +75,6 @@ class InvoicingService(private val repo: InvoiceRepository, private val receivab
         return issuer.pdf(organizationId, i.externalId ?: throw ConflictException("the invoice is not issued yet"))
     }
 
-    /** La nota de crédito se emite en Facturación; aquí se anota su número. */
-    suspend fun recordCreditNote(organizationId: UUID, obligationId: UUID, number: String) {
-        val clean = number.trim()
-        if (clean.length !in 3..60 || clean.any { it.isISOControl() }) throw InvalidInputException("number must have 3-60 characters")
-        val i = repo.byObligation(organizationId, obligationId) ?: throw NotFoundException("invoice")
-        if (!i.needsCreditNote) throw ConflictException("the invoice does not need a credit note")
-        repo.setCreditNote(i.paymentId, clean, now())
-    }
-
     /** Envía y consulta lo que toca. Se puede llamar desde varios servidores a la vez. */
     suspend fun processDue() {
         if (!issuer.configured) return

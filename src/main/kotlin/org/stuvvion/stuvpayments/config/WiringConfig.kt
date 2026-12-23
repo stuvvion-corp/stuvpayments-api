@@ -47,8 +47,10 @@ import org.stuvvion.stuvpayments.collections.application.RefundGateway
 import org.stuvvion.stuvpayments.collections.application.ReportService
 import org.stuvvion.stuvpayments.invoicing.adapter.InvoiceScheduler
 import org.stuvvion.stuvpayments.invoicing.adapter.ManagementTokens
+import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcCreditNoteRepository
 import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcInvoiceRepository
 import org.stuvvion.stuvpayments.invoicing.adapter.StuvvionInvoiceIssuer
+import org.stuvvion.stuvpayments.invoicing.application.CreditNoteService
 import org.stuvvion.stuvpayments.invoicing.application.InvoiceIssuer
 import org.stuvvion.stuvpayments.invoicing.application.InvoiceQueue
 import org.stuvvion.stuvpayments.invoicing.application.InvoicingService
@@ -138,7 +140,9 @@ class WiringConfig {
     @Bean fun invoiceQueue(db: DatabaseClient, issuer: InvoiceIssuer) = InvoiceQueue(R2dbcInvoiceRepository(db), issuer)
     @Bean fun invoicingService(db: DatabaseClient, receivables: ReceivablesFacade, issuer: InvoiceIssuer, tx: TransactionRunner, clock: Clock) =
         InvoicingService(R2dbcInvoiceRepository(db), receivables, issuer, tx, clock)
-    @Bean fun invoiceScheduler(invoicing: InvoicingService) = InvoiceScheduler(invoicing)
+    @Bean fun creditNoteService(db: DatabaseClient, issuer: InvoiceIssuer, tx: TransactionRunner, clock: Clock) =
+        CreditNoteService(R2dbcCreditNoteRepository(db), R2dbcInvoiceRepository(db), issuer, tx, clock)
+    @Bean fun invoiceScheduler(invoicing: InvoicingService, creditNotes: CreditNoteService) = InvoiceScheduler(invoicing, creditNotes)
 
     @Bean fun webhookQueue(db: DatabaseClient) = WebhookQueue(R2dbcWebhookRepository(db))
     @Bean fun webhookService(db: DatabaseClient, builder: WebClient.Builder, cipher: SecretCipher, clock: Clock, @Value("\${stuvpayments.webhooks.allow-local}") allowLocal: Boolean) =

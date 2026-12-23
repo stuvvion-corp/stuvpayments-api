@@ -15,6 +15,8 @@ interface SignatureRepository {
     /** Vacía las firmas del cobro. Queda su huella. */
     suspend fun erase(obligationId: UUID)
     suspend fun list(organizationId: UUID, obligationId: UUID): List<Signature>
+    /** Cobros firmados con ese documento. */
+    suspend fun signedBy(organizationId: UUID, document: String): List<UUID>
 }
 
 class SignatureService(private val repo: SignatureRepository, private val obligations: ObligationsApi, private val clock: Clock) : PersonalDataHolder {
@@ -36,6 +38,7 @@ class SignatureService(private val repo: SignatureRepository, private val obliga
 
     suspend fun list(organizationId: UUID, obligationId: UUID): List<Signature> { statement(organizationId, obligationId); return repo.list(organizationId, obligationId) }
 
+    override suspend fun holding(organizationId: UUID, identifier: String): List<UUID> = repo.signedBy(organizationId, identifier)
     override suspend fun erase(obligationId: UUID, complete: Boolean) { if (complete) repo.erase(obligationId) }
 
     private companion object {

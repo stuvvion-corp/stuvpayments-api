@@ -20,7 +20,7 @@ Actualizado el 23 de diciembre de 2026.
 | Bitácora con usuario, hora e IP, y personas de solo lectura | Hecho |
 | Cierre diario con hora de corte, y reportes descargables | Hecho |
 | API para que una entidad consulte deudas y registre pagos | Hecho, con aviso firmado cuando se paga o se devuelve |
-| Factura electrónica de cada pago | Hecho, por STUVVION Facturación. Falta probarla con el sistema real y el ambiente de pruebas del SRI. La nota de crédito de una devolución se emite a mano |
+| Factura electrónica de cada pago | Hecho, por STUVVION Facturación. Falta probarla con el sistema real y el ambiente de pruebas del SRI. La nota de crédito de una devolución también sale sola, salvo en facturas a consumidor final, donde el SRI no la admite |
 | Eliminar datos personales a pedido | Hecho, conservando siete años lo que respalda un pago. Falta que un abogado confirme el criterio |
 
 ## Decisiones

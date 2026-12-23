@@ -67,16 +67,22 @@ class PrivacyAndWebhookIT {
     private fun post(uri: String, body: String = "{}", of: UUID = org, role: String = "OWNER") = client(of, role).post().uri(uri).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange()
     private fun rows(q: String): Long = DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { c -> c.createStatement().executeQuery(q).use { it.next(); it.getLong(1) } }
 
-    private fun charge(of: UUID = org): String {
+    private fun charge(of: UUID = org, signer: String = CEDULA): String {
         val id = post("/api/v1/obligations", """{"reference":"CI-$CEDULA-${UUID.randomUUID()}","payerName":"Luz Paz","payerEmail":"Luz@Example.com","concept":"Pensión de Leo Paz","amountCents":500,"vatPercent":0,
             "buyer":{"idType":"CEDULA","idNumber":"$CEDULA","name":"Luz Paz"}}""", of).expectStatus().isCreated.json()["id"].stringValue()
         val statement = client(of).get().uri("/api/v1/obligations/$id/signatures/statement").exchange().expectStatus().isOk.json()["statement"].stringValue()
-        post("/api/v1/obligations/$id/signatures", JSON.writeValueAsString(mapOf("signerName" to "Luz Paz", "signerDocument" to CEDULA, "statement" to statement, "image" to PNG)), of).expectStatus().isCreated
+        post("/api/v1/obligations/$id/signatures", JSON.writeValueAsString(mapOf("signerName" to "Luz Paz", "signerDocument" to signer, "statement" to statement, "image" to PNG)), of).expectStatus().isCreated
         return id
     }
     private fun pay(id: String) = post("/api/v1/obligations/$id/payments", """{"channel":"CASH","amountCents":500}""").expectStatus().isCreated.json()["id"].stringValue()
     private fun detail(id: String) = client().get().uri("/api/v1/obligations/$id").exchange().expectStatus().isOk.json()["obligation"]
     private fun signer(id: String) = client().get().uri("/api/v1/obligations/$id/signatures").exchange().json()[0]["signerName"].stringValue()
+
+    @Test fun `who only signed a charge is found by their document`() {
+        val id = charge(signer = "AB-123456"); post("/api/v1/obligations/$id/cancel").expectStatus().isOk
+        post("/api/v1/personal-data/erasures", """{"identifier":"ab-123456"}""").expectStatus().isOk.json().let { assertEquals(1, it["erased"].intValue()) }
+        assertEquals("", signer(id))
+    }
 
     @Test fun `erasing keeps what backs a payment for seven years and touches nobody else`() {
         val other = UUID.randomUUID(); charge(other)
