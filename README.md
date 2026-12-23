@@ -16,6 +16,9 @@ API y página de pago de STUVVION PAYMENTS: Spring Boot, Kotlin, WebFlux y Postg
 | `signatures` | Firma del cliente en pantalla y su evidencia. Común |
 | `ai` | Asistente con Amazon Bedrock y tokens prepagados. Común |
 | `reminders` | Recordatorios de pago por correo. Común |
+| `receipts` | Correo que confirma cada pago y devolución. Común |
+| `claims` | Libro de reclamos. Común |
+| `availability` | Disponibilidad del servicio por mes. Común |
 | `collections` | STUV COLLECT: deudas, página de pago, avisos, reembolsos, pagos en caja, cierre diario y reportes |
 
 ## STUV COLLECT
@@ -147,11 +150,15 @@ La disponibilidad se mide con un latido cada 15 segundos que también comprueba 
 - **Solo lee y propone.** No puede mover dinero, anular cobros ni enviar mensajes.
 - **Datos mínimos.** El modelo no recibe el nombre, el correo ni el enlace de quien paga (salvo lo que alguien escriba en una pregunta o en el concepto), y no se guardan los textos.
 - **Las cifras no las escribe la IA.** Convierte la pregunta en un filtro; la base busca y suma, y la app muestra qué se buscó.
-- **Precios:** `AI_PACKAGES=tokens:centavos,…` con IVA incluido. Vacío: no se venden. Si la cuenta de Nuvei vendedora está en pruebas, los pagos de prueba también activan tokens.
+- **Precios:** `AI_PACKAGES=tokens:centavos,…` con IVA incluido. Vacío: no se venden. Los propuestos están en `stuvvion-infra` (`STUVPAY_AI_PACKAGES`). Si la cuenta de Nuvei vendedora está en pruebas, los pagos de prueba también activan tokens.
 
 ## Recordatorios
 
 Salen entre las 9:00 y las 19:00 de Ecuador, uno por cobro y día configurado, solo si el cobro sigue pendiente y la cuenta de Nuvei está activa. Un correo fallido se reintenta hasta tres veces con la misma clave de idempotencia. Los que envía una persona se limitan a tres cada 24 horas por cobro. Usan la API de Resend (`RESEND_API_KEY`, `MAIL_FROM`), como Facturación.
+
+## Confirmación de pago
+
+Nuvei exige avisar por correo al cliente de cada pago, con el detalle, la transacción y la autorización. `receipts` anota ese correo en la misma transacción que el pago y lo envía después, con cinco reintentos; también avisa de las devoluciones y de los pagos en caja. Sin correo configurado (`RESEND_API_KEY`) no se envía ninguno, así que **hace falta para pasar a producción con Nuvei**.
 
 ## Garantías, y qué las sostiene
 

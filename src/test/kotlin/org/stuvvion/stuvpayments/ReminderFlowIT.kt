@@ -31,7 +31,10 @@ import org.stuvvion.stuvpayments.audit.application.AlertService
 import org.stuvvion.stuvpayments.availability.adapter.R2dbcUptimeRepository
 import org.stuvvion.stuvpayments.availability.application.AvailabilityService
 import org.stuvvion.stuvpayments.availability.domain.Span
+import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiAuth
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
+import org.stuvvion.stuvpayments.receipts.adapter.R2dbcReceiptRepository
+import org.stuvvion.stuvpayments.receipts.application.ReceiptService
 import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
 import org.stuvvion.stuvpayments.shared.application.MailSender
 import org.stuvvion.stuvpayments.reminders.application.ReminderService
@@ -202,6 +205,29 @@ class ReminderFlowIT {
         assertEquals(listOf(Span(t, t.plusSeconds(60)), Span(t.plusSeconds(200), t.plusSeconds(230))), runBlocking { repo.periods() }.filter { it.from < t.plusSeconds(999) })
         val now = client("MEMBER").get().uri("/api/v1/availability?months=1").exchange().expectStatus().isOk.json().single()
         assertTrue(now["month"].stringValue().matches(Regex("\\d{4}-\\d{2}")) && now["percent"].isNumber)
+    }
+
+    private fun receiptsAt(at: Instant) = runBlocking { ReceiptService(R2dbcReceiptRepository(db), receivables, sender, Clock.fixed(at, ZoneOffset.UTC), Duration.ZERO).processDue() }
+    /** Aviso de Nuvei firmado con la clave de prueba. */
+    private fun notice(link: String, tx: String, status: Int, detail: Int) {
+        val stoken = NuveiAuth.stoken(tx, "APP", "u1", "k")
+        val callback = client().get().uri("/api/v1/nuvei-account").exchange().json()["callbackUrl"].stringValue().substringAfter("example.com")
+        http.post().uri(callback).contentType(MediaType.APPLICATION_JSON).bodyValue("""{"transaction":{"id":"$tx","status":"$status","status_detail":"$detail","dev_reference":"$link","amount":115.0,"authorization_code":"TEST00","application_code":"APP","stoken":"$stoken"},"user":{"id":"u1"}}""")
+            .exchange().expectStatus().is2xxSuccessful
+    }
+
+    @Test fun `each card payment and refund is confirmed once by email with its transaction and authorization`() {
+        val c = charge("eva", LocalDate.parse("2027-03-10")); val id = c["id"].stringValue(); val link = UUID.randomUUID()
+        DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { it.createStatement().execute("INSERT INTO payment_link (id, org_id, obligation_id, url, status, created_at, expires_at) VALUES ('$link', '$org', '$id', 'https://x', 'OPEN', now(), now() + interval '1 hour')") }
+        notice("$link", "DF-1$link".take(40), 1, 3); notice("$link", "DF-1$link".take(40), 1, 3)
+        val now = Instant.now().plusSeconds(1)
+        status = 500; receiptsAt(now); receiptsAt(now); assertEquals(1, mails.size); status = 200; receiptsAt(now.plusSeconds(120)); receiptsAt(now.plusSeconds(9999))
+        assertEquals(2, mails.size); assertEquals(1, mails.map { it.first }.distinct().size) // el reintento lleva la misma clave
+        val mail = mails.last().second
+        assertEquals("eva@example.com Confirmación de tu pago a Colegio \"Andes\"", "${mail["to"][0].stringValue()} ${mail["subject"].stringValue()}")
+        for (part in listOf("Valor: US$ 115.00", "Transacción: DF-1", "Autorización: TEST00", c["paymentUrl"].stringValue())) assertTrue(part in mail["text"].stringValue(), part)
+        notice("$link", "DF-1$link".take(40), 2, 7); receiptsAt(Instant.now().plusSeconds(1))
+        assertEquals(3, mails.size); assertTrue("Devolución" in mails.last().second["subject"].stringValue())
     }
 
     companion object {

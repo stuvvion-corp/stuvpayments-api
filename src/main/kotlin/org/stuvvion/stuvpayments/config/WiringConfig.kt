@@ -65,6 +65,10 @@ import org.stuvvion.stuvpayments.invoicing.application.InvoicingService
 import org.stuvvion.stuvpayments.ledger.adapter.R2dbcLedgerRepository
 import org.stuvvion.stuvpayments.ledger.application.LedgerService
 import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
+import org.stuvvion.stuvpayments.receipts.adapter.R2dbcReceiptRepository
+import org.stuvvion.stuvpayments.receipts.adapter.ReceiptScheduler
+import org.stuvvion.stuvpayments.receipts.application.ReceiptQueue
+import org.stuvvion.stuvpayments.receipts.application.ReceiptService
 import org.stuvvion.stuvpayments.reminders.adapter.ReminderScheduler
 import org.stuvvion.stuvpayments.reminders.application.ReminderService
 import org.stuvvion.stuvpayments.settlements.adapter.R2dbcSettlementRepository
@@ -167,5 +171,8 @@ class WiringConfig {
     @Bean fun personalDataService(db: DatabaseClient, holders: List<PersonalDataHolder>, tx: TransactionRunner, clock: Clock) = PersonalDataService(R2dbcPersonalDataRepository(db), holders, tx, clock)
     @Bean fun personalDataScheduler(personal: PersonalDataService) = PersonalDataScheduler(personal)
 
+    @Bean fun receiptQueue(db: DatabaseClient, mail: MailSender, clock: Clock) = ReceiptQueue(R2dbcReceiptRepository(db), mail, clock)
+    @Bean fun receiptService(db: DatabaseClient, receivables: ReceivablesFacade, mail: MailSender, clock: Clock) = ReceiptService(R2dbcReceiptRepository(db), receivables, mail, clock)
+    @Bean fun receiptScheduler(receipts: ReceiptService) = ReceiptScheduler(receipts)
     @Bean fun reminderScheduler(reminders: ReminderService) = ReminderScheduler(reminders)
 }

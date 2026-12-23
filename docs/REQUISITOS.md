@@ -12,10 +12,11 @@ Actualizado el 23 de diciembre de 2026.
 | Firma del cliente en pantalla | Hecho |
 | Entrar con huella | Hecho con Touch ID y Windows Hello, opcional. Falta probarlo en un Mac y un Windows reales |
 | Backend Spring Boot, Kotlin, WebFlux | Hecho |
-| Inteligencia artificial | Hecho: tokens prepagados, preguntas sobre cobros, recordatorios y explicación de diferencias. Falta probarla con el modelo real y definir los precios |
+| Inteligencia artificial | Hecho: tokens prepagados, preguntas sobre cobros, recordatorios y explicación de diferencias. Falta probarla con el modelo real |
+| Correo que confirma cada pago y devolución | Hecho, con la transacción y la autorización, como exige Nuvei. Falta probar con el correo real |
 | Recordatorios automáticos por correo | Hecho. Falta probar con el correo real |
-| Cobro real con Nuvei | Pendiente: nunca se ha ejecutado contra Nuvei, ni en pruebas |
-| Reembolsos | Hecho, solo del total. Falta probarlo con Nuvei |
+| Cobro real con Nuvei | El 23/12/2026 se creó un enlace, se pagó con tarjeta de prueba y se devolvió en el ambiente de pruebas de Nuvei, con peticiones iguales a las de este código. Falta hacerlo con el sistema desplegado, incluido el aviso de pago, y en producción |
+| Reembolsos | Hecho, solo del total. Las credenciales de LinkToPay sirven para devolver, comprobado en el ambiente de pruebas de Nuvei |
 | Pagos en caja (efectivo, transferencia) | Hecho. Solo los registra quien el propietario autoriza |
 | Bitácora con usuario, hora e IP, y personas de solo lectura | Hecho |
 | Cierre diario con hora de corte, y reportes descargables | Hecho |

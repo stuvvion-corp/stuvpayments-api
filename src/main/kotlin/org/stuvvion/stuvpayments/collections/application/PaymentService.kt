@@ -155,7 +155,7 @@ class PaymentService(
         listeners.forEach { it.paid(paid) }
     }
 
-    private fun event(o: Obligation, p: Payment, at: Instant) = PaidReceivable(o.organizationId, o.id, p.id, o.reference, o.payerName, p.amountCents, p.channel.name, at)
+    private fun event(o: Obligation, p: Payment, at: Instant) = PaidReceivable(o.organizationId, o.id, p.id, o.reference, o.payerName, p.amountCents, p.channel.name, at, p.providerTx, p.authorizationCode)
 
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
     private suspend fun day(org: UUID, at: Instant) = (repo.calendar(org) ?: CollectionCalendar()).dayOf(at)
