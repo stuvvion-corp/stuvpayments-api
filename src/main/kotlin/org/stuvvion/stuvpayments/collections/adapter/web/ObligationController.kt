@@ -60,6 +60,8 @@ data class IncidentResponse(
 )
 
 class ResolutionRequest(val resolution: String)
+/** [url] vacía: sin aviso. */
+data class PrivacyNoticeBody(val url: String)
 /** [requireBuyer]: cada cobro nuevo debe identificar al cliente. */
 data class ChargeSettingsBody(val requireBuyer: Boolean)
 
@@ -75,6 +77,12 @@ class ObligationController(private val obligations: ObligationService, private v
 
     @PutMapping("/charge-settings")
     suspend fun save(auth: Authentication, @RequestBody b: ChargeSettingsBody): ChargeSettingsBody { obligations.saveRequiresBuyer(auth.owner(), b.requireBuyer); return b }
+
+    @GetMapping("/privacy-notice")
+    suspend fun privacyNotice(auth: Authentication) = PrivacyNoticeBody(obligations.privacyUrl(auth.organizationId()))
+
+    @PutMapping("/privacy-notice")
+    suspend fun save(auth: Authentication, @RequestBody b: PrivacyNoticeBody) = PrivacyNoticeBody(obligations.savePrivacyUrl(auth.owner(), b.url))
 
     /** Cualquier miembro puede crear cobros; anularlos es del propietario. */
     @PostMapping("/obligations")

@@ -77,7 +77,7 @@ class ClaimPageController(private val claims: ClaimService) {
             <label>Tu nombre<input name="claimant" minlength="3" maxlength="100" autocomplete="name" value="${old("claimant")}" required></label>
             <label>Correo o teléfono para responderte<input name="contact" minlength="7" maxlength="250" value="${old("contact")}" required></label>
             <p class="note">No escribas números de tarjeta ni contraseñas. ${charge.merchant.esc()} usará estos datos solo para atender tu reclamo.</p><button>Enviar reclamo</button></form>"""
-        return PublicPage.layout("Reclamo a ${charge.merchant}", """<p class="merchant">${charge.merchant.esc()}</p><h1>Reclamos</h1><p>${charge.concept.esc()} · ${charge.reference.esc()}</p>$receipt$fields$list<p><a href="/p/${token.esc()}">Volver al cobro</a></p>""")
+        return PublicPage.layout("Reclamo a ${charge.merchant}", """<p class="merchant">${charge.merchant.esc()}</p><h1>Reclamos</h1><p>${charge.concept.esc()} · ${charge.reference.esc()}</p>$receipt$fields$list<p><a href="/p/${token.esc()}">Volver al cobro</a></p>${PublicPage.privacy(charge.privacyUrl)}""")
     }
 
     private companion object { val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy") }

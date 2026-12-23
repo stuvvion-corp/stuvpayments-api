@@ -23,7 +23,7 @@ class ReceivablesFacade(private val repo: CollectionRepository, private val obli
 
     override suspend fun brief(organizationId: UUID, obligationId: UUID): ReceivableBrief? = repo.obligation(organizationId, obligationId)?.brief()
 
-    override suspend fun publicCharge(token: String): PublicCharge? = repo.obligationByToken(token)?.let { PublicCharge(it.organizationId, it.id, merchant(it.organizationId), it.concept, it.reference) }
+    override suspend fun publicCharge(token: String): PublicCharge? = repo.obligationByToken(token)?.let { PublicCharge(it.organizationId, it.id, merchant(it.organizationId), it.concept, it.reference, repo.privacyUrl(it.organizationId)) }
     override suspend fun merchant(organizationId: UUID): String = accounts.displayName(organizationId).orEmpty()
 
     override suspend fun incident(organizationId: UUID, incidentId: UUID): IncidentBrief? = repo.incident(organizationId, incidentId)?.let { i ->

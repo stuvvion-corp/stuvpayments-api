@@ -1,6 +1,7 @@
 package org.stuvvion.stuvpayments.collections.application
 
 import java.math.BigDecimal
+import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
@@ -64,6 +65,16 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     suspend fun requiresBuyer(organizationId: UUID): Boolean = repo.requiresBuyer(organizationId)
     /** Vale para los cobros que se creen desde ahora. */
     suspend fun saveRequiresBuyer(organizationId: UUID, required: Boolean) = repo.saveRequiresBuyer(organizationId, required)
+
+    suspend fun privacyUrl(organizationId: UUID): String = repo.privacyUrl(organizationId)
+    /** Lo muestran las páginas de pago y de reclamos. Vacío: se quita. */
+    suspend fun savePrivacyUrl(organizationId: UUID, url: String): String {
+        val clean = url.trim()
+        val u = runCatching { URI(clean) }.getOrNull()
+        if (clean.isNotEmpty() && (clean.length > 500 || u?.scheme != "https" || u.host?.contains('.') != true || u.userInfo != null)) throw InvalidInputException("privacy url must be https://host/path")
+        repo.savePrivacyUrl(organizationId, clean)
+        return clean
+    }
 
     suspend fun detail(organizationId: UUID, id: UUID): ObligationDetail {
         val o = repo.obligation(organizationId, id) ?: throw NotFoundException("obligation")

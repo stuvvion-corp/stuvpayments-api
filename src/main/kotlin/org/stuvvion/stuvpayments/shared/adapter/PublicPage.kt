@@ -9,6 +9,9 @@ import org.springframework.web.util.HtmlUtils
 object PublicPage {
     fun String.esc(): String = HtmlUtils.htmlEscape(this, "UTF-8")
 
+    /** Enlace al aviso de privacidad de quien cobra, si lo indicó. */
+    fun privacy(url: String) = if (url.isEmpty()) "" else """<p class="note"><a href="${url.esc()}" rel="noopener noreferrer">Aviso de privacidad</a></p>"""
+
     fun missing() = html(HttpStatus.NOT_FOUND, layout("Cobro no encontrado", "<h1>Cobro no encontrado</h1><p>Revisa que el enlace esté completo.</p>"))
 
     /** [body] es HTML ya escapado. */

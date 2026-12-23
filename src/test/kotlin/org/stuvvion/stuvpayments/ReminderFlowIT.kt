@@ -216,6 +216,29 @@ class ReminderFlowIT {
             .exchange().expectStatus().is2xxSuccessful
     }
 
+    @Test fun `an abandoned confirmation is shown and can be sent again`() {
+        val id = charge("eva", LocalDate.parse("2027-03-10"))["id"].stringValue()
+        client().post().uri("/api/v1/obligations/$id/payments").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"channel":"CASH","amountCents":11500}""").exchange().expectStatus().isCreated
+        fun failed() = client("MEMBER").get().uri("/api/v1/receipts/failed").exchange().expectStatus().isOk.json()
+        fun retry(id: String) = client("MEMBER").post().uri("/api/v1/receipts/$id/retry").exchange()
+        val t = Instant.now().plusSeconds(1)
+        status = 500; for (h in 0L..5) { assertEquals(0, failed().size()); receiptsAt(t.plusSeconds(h * 50_000)) }
+        val r = failed().single(); assertEquals("eva@example.com false 11500", "${r["payerEmail"].stringValue()} ${r["refund"].booleanValue()} ${r["amountCents"].intValue()}")
+        status = 200; retry(r["id"].stringValue()).expectStatus().isAccepted; retry(r["id"].stringValue()).expectStatus().isEqualTo(409); retry("${UUID.randomUUID()}").expectStatus().isEqualTo(409)
+        receiptsAt(t.plusSeconds(400_000)); assertEquals(0, failed().size()); assertEquals(7, mails.size)
+    }
+
+    @Test fun `the payer sees the privacy notice of the organization`() {
+        val token = charge("eva", LocalDate.parse("2027-03-10"))["paymentUrl"].stringValue().substringAfter("/p/")
+        fun save(url: String, role: String = "OWNER") = client(role).put().uri("/api/v1/privacy-notice").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"url":"$url"}""").exchange()
+        fun pages() = listOf("/p/$token", "/p/$token/reclamo").map { http.get().uri(it).exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!! }
+        assertTrue(pages().none { "Aviso de privacidad" in it })
+        for (bad in listOf("http://andes.ec/p", "javascript:alert(1)", "https://localhost/p")) save(bad).expectStatus().isBadRequest
+        save("https://andes.ec/p", "MEMBER").expectStatus().isForbidden; save("https://andes.ec/p?a=1&b=2").expectStatus().isOk
+        assertTrue(pages().all { "href=\"https://andes.ec/p?a=1&amp;b=2\"" in it })
+        save("").expectStatus().isOk; assertTrue(pages().none { "Aviso de privacidad" in it })
+    }
+
     @Test fun `each card payment and refund is confirmed once by email with its transaction and authorization`() {
         val c = charge("eva", LocalDate.parse("2027-03-10")); val id = c["id"].stringValue(); val link = UUID.randomUUID()
         DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { it.createStatement().execute("INSERT INTO payment_link (id, org_id, obligation_id, url, status, created_at, expires_at) VALUES ('$link', '$org', '$id', 'https://x', 'OPEN', now(), now() + interval '1 hour')") }
