@@ -13,6 +13,8 @@ import org.springframework.r2dbc.core.awaitOne
 import org.springframework.r2dbc.core.awaitOneOrNull
 import org.springframework.r2dbc.core.awaitRowsUpdated
 import org.springframework.r2dbc.core.flow
+import org.stuvvion.stuvpayments.collections.api.Buyer
+import org.stuvvion.stuvpayments.collections.api.BuyerIdType
 import org.stuvvion.stuvpayments.collections.api.ReceivableFilter
 import org.stuvvion.stuvpayments.collections.api.ReceivableOrder
 import org.stuvvion.stuvpayments.collections.application.CollectionRepository
@@ -24,11 +26,12 @@ import org.stuvvion.stuvpayments.shared.adapter.*
 class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepository {
 
     override suspend fun insertObligation(o: Obligation, idempotencyKey: String, requestHash: String): Boolean = db.sql(
-        """INSERT INTO obligation (id, org_id, reference, public_token, idempotency_key, request_hash, payer_name, payer_email, concept, amount_cents, vat_percent, due_date, status, created_at, updated_at)
-           VALUES (:id, :org, :ref, :token, :key, :hash, :name, :email, :concept, :amount, :vat, :due, :status, :at, :at) ON CONFLICT DO NOTHING""",
+        """INSERT INTO obligation (id, org_id, reference, public_token, idempotency_key, request_hash, payer_name, payer_email, concept, amount_cents, vat_percent, due_date, status, created_at, updated_at, buyer_id_type, buyer_id, buyer_name, buyer_address)
+           VALUES (:id, :org, :ref, :token, :key, :hash, :name, :email, :concept, :amount, :vat, :due, :status, :at, :at, :buyerType, :buyerId, :buyerName, :buyerAddress) ON CONFLICT DO NOTHING""",
     ).bind("id", o.id).bind("org", o.organizationId).bind("ref", o.reference).bind("token", o.publicToken).bind("key", idempotencyKey).bind("hash", requestHash)
         .bind("name", o.payerName).bind("email", o.payerEmail).bind("concept", o.concept).bind("amount", o.amountCents).bind("vat", o.vatPercent)
-        .bindOrNull("due", o.dueDate).bind("status", o.status.name).bind("at", o.createdAt.utc()).fetch().awaitRowsUpdated() == 1L
+        .bindOrNull("due", o.dueDate).bind("status", o.status.name).bind("at", o.createdAt.utc())
+        .buyer(o.buyer).fetch().awaitRowsUpdated() == 1L
 
     override suspend fun byIdempotencyKey(organizationId: UUID, key: String): StoredObligation? =
         db.sql("SELECT * FROM obligation WHERE org_id = :org AND idempotency_key = :key").bind("org", organizationId).bind("key", key)
@@ -45,6 +48,14 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
 
     override suspend fun lockObligation(id: UUID): Obligation? =
         db.sql("SELECT * FROM obligation WHERE id = :id FOR UPDATE").bind("id", id).map { r, _ -> r.obligation() }.awaitOneOrNull()
+
+    override suspend fun setBuyer(id: UUID, buyer: Buyer, at: Instant) {
+        db.sql("UPDATE obligation SET buyer_id_type = :buyerType, buyer_id = :buyerId, buyer_name = :buyerName, buyer_address = :buyerAddress, updated_at = :at WHERE id = :id")
+            .buyer(buyer).bind("at", at.utc()).bind("id", id).fetch().awaitRowsUpdated()
+    }
+
+    private fun DatabaseClient.GenericExecuteSpec.buyer(b: Buyer?) =
+        bindOrNull("buyerType", b?.idType?.name).bindOrNull("buyerId", b?.idNumber).bindOrNull("buyerName", b?.name).bindOrNull("buyerAddress", b?.address)
 
     override suspend fun setStatus(id: UUID, status: ObligationStatus, at: Instant) {
         db.sql("UPDATE obligation SET status = :status, updated_at = :at WHERE id = :id").bind("status", status.name).bind("at", at.utc()).bind("id", id).fetch().awaitRowsUpdated()
@@ -239,6 +250,7 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
     private fun Readable.obligation() = Obligation(
         uuid("id"), uuid("org_id"), text("reference"), text("public_token"), text("payer_name"), text("payer_email"), text("concept"), long("amount_cents"),
         get("vat_percent", BigDecimal::class.java)!!, get("due_date", LocalDate::class.java), ObligationStatus.valueOf(text("status")), instant("created_at"), instant("updated_at"),
+        textOrNull("buyer_id_type")?.let { Buyer(BuyerIdType.valueOf(it), text("buyer_id"), text("buyer_name"), textOrNull("buyer_address")) },
     )
 
     private fun Readable.incident() = Incident(

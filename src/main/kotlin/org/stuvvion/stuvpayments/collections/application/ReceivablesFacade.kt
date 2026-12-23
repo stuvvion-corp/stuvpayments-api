@@ -2,6 +2,7 @@ package org.stuvvion.stuvpayments.collections.application
 
 import java.time.LocalDate
 import java.util.UUID
+import org.stuvvion.stuvpayments.collections.api.Buyer
 import org.stuvvion.stuvpayments.collections.api.ChargeOrder
 import org.stuvvion.stuvpayments.collections.api.IncidentBrief
 import org.stuvvion.stuvpayments.collections.api.IssuedCharge
@@ -16,6 +17,8 @@ class ReceivablesFacade(private val repo: CollectionRepository, private val obli
         organizationId, idempotencyKey, NewObligation(order.reference, order.payerName, order.payerEmail, order.concept, order.amountCents, order.vatPercent, null),
     ).let { IssuedCharge(it.id, links.pageUrl(it)) }
 
+    override suspend fun setBuyer(organizationId: UUID, obligationId: UUID, buyer: Buyer) = obligations.setBuyer(organizationId, obligationId, buyer)
+
     override suspend fun brief(organizationId: UUID, obligationId: UUID): ReceivableBrief? = repo.obligation(organizationId, obligationId)?.brief()
 
     override suspend fun incident(organizationId: UUID, incidentId: UUID): IncidentBrief? = repo.incident(organizationId, incidentId)?.let { i ->
@@ -28,5 +31,5 @@ class ReceivablesFacade(private val repo: CollectionRepository, private val obli
     override suspend fun search(organizationId: UUID, filter: ReceivableFilter, limit: Int): ReceivableMatches =
         repo.search(organizationId, filter, limit.coerceIn(1, 200)).let { ReceivableMatches(it.count, it.totalCents, it.items.map { o -> o.brief() }) }
 
-    private fun Obligation.brief() = ReceivableBrief(id, reference, payerName, payerEmail, concept, amountCents, dueDate, status.name, createdAt, links.pageUrl(this))
+    private fun Obligation.brief() = ReceivableBrief(id, reference, payerName, payerEmail, concept, amountCents, dueDate, status.name, createdAt, links.pageUrl(this), vatPercent, buyer)
 }

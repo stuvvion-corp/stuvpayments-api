@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import org.stuvvion.stuvpayments.collections.api.Buyer
 import org.stuvvion.stuvpayments.collections.application.NewObligation
 import org.stuvvion.stuvpayments.collections.application.ObligationService
 import org.stuvvion.stuvpayments.collections.application.PaymentLinkService
@@ -30,14 +31,15 @@ import org.stuvvion.stuvpayments.collections.domain.PaymentStatus
 import org.stuvvion.stuvpayments.shared.adapter.organizationId
 import org.stuvvion.stuvpayments.shared.adapter.owner
 
-/** [amountCents] es el total con IVA incluido. [vatPercent] es obligatorio: depende de lo que se cobra. */
+/** [amountCents] es el total con IVA incluido. [vatPercent] es obligatorio: depende de lo que se cobra. [buyer]: a nombre de quién va la factura; sin él, consumidor final. */
 class ObligationRequest(
     val reference: String, val payerName: String, val payerEmail: String, val concept: String, val amountCents: Long, val vatPercent: BigDecimal, val dueDate: LocalDate?,
+    val buyer: Buyer? = null,
 )
 
 data class ObligationResponse(
     val id: UUID, val reference: String, val payerName: String, val payerEmail: String, val concept: String, val amountCents: Long, val vatPercent: BigDecimal,
-    val dueDate: LocalDate?, val status: ObligationStatus, val paymentUrl: String, val createdAt: Instant, val updatedAt: Instant,
+    val dueDate: LocalDate?, val status: ObligationStatus, val paymentUrl: String, val createdAt: Instant, val updatedAt: Instant, val buyer: Buyer?,
 )
 
 data class PaymentResponse(
@@ -69,7 +71,7 @@ class ObligationController(private val obligations: ObligationService, private v
     @PostMapping("/obligations")
     @ResponseStatus(HttpStatus.CREATED)
     suspend fun create(auth: Authentication, @RequestHeader("Idempotency-Key") key: String, @RequestBody b: ObligationRequest): ObligationResponse =
-        obligations.create(auth.organizationId(), key, NewObligation(b.reference, b.payerName, b.payerEmail, b.concept, b.amountCents, b.vatPercent, b.dueDate)).view()
+        obligations.create(auth.organizationId(), key, NewObligation(b.reference, b.payerName, b.payerEmail, b.concept, b.amountCents, b.vatPercent, b.dueDate, b.buyer)).view()
 
     /** De la más reciente a la más antigua. [before]: id de la última fila recibida. Con [reference] busca solo esa. */
     @GetMapping("/obligations")
@@ -109,7 +111,7 @@ class ObligationController(private val obligations: ObligationService, private v
     suspend fun resolve(auth: Authentication, @PathVariable id: UUID, @RequestBody body: ResolutionRequest) = obligations.resolveIncident(auth.owner(), id, auth.name, body.resolution)
 
     private fun Obligation.view() =
-        ObligationResponse(id, reference, payerName, payerEmail, concept, amountCents, vatPercent, dueDate, status, links.pageUrl(this), createdAt, updatedAt)
+        ObligationResponse(id, reference, payerName, payerEmail, concept, amountCents, vatPercent, dueDate, status, links.pageUrl(this), createdAt, updatedAt, buyer)
     private fun Payment.view() = PaymentResponse(id, obligationId, providerTx, authorizationCode, amountCents, excess, status, approvedAt, reversedAt, settledAt, netCents, businessDate, channel, recordedBy, refundRequestedAt)
     private fun Incident.view() = IncidentResponse(id, kind, providerTx, obligationId, detail, createdAt, resolvedAt, resolvedBy, resolution)
 }

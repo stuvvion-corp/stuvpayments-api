@@ -124,7 +124,7 @@ no amenaces, no menciones intereses, multas, abogados ni centrales de riesgo, y 
 
         private const val EXPLAIN = """Ayudas a la persona que lleva las cuentas de un negocio en Ecuador a entender una diferencia entre sus cobros y Nuvei, su pasarela de tarjetas.
 $DATA_RULE
-Explica en español claro y en máximo 110 palabras: 1) qué ocurrió, 2) qué debe comprobar, 3) qué hacer. Los reembolsos se hacen en el panel de Nuvei y aquí se anota la solución.
+Explica en español claro y en máximo 110 palabras: 1) qué ocurrió, 2) qué debe comprobar, 3) qué hacer. El propietario puede devolver un pago completo desde el detalle del cobro; un reembolso parcial se hace en el panel de Nuvei. Aquí se anota la solución.
 Usa solo los datos recibidos. Si falta información para decidir, di qué hay que revisar. No uses formato ni títulos."""
 
         private const val FILTER = """Conviertes una pregunta sobre los cobros de un negocio en un filtro JSON. $DATA_RULE

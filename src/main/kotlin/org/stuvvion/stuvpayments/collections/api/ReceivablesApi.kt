@@ -11,7 +11,7 @@ class ChargeOrder(val reference: String, val payerName: String, val payerEmail: 
 /** [status]: PENDING, PAID, CANCELLED o REFUNDED. */
 data class ReceivableBrief(
     val id: UUID, val reference: String, val payerName: String, val payerEmail: String, val concept: String, val amountCents: Long, val dueDate: LocalDate?, val status: String,
-    val createdAt: Instant, val paymentUrl: String,
+    val createdAt: Instant, val paymentUrl: String, val vatPercent: BigDecimal, val buyer: Buyer?,
 )
 
 class IncidentBrief(val kind: String, val detail: String, val createdAt: Instant, val resolved: Boolean, val receivable: ReceivableBrief?)
@@ -31,6 +31,8 @@ class ReceivableMatches(val count: Long, val totalCents: Long, val items: List<R
 interface ReceivablesApi {
     /** Crea un cobro. Repetir la misma clave con los mismos datos devuelve el ya creado. */
     suspend fun issue(organizationId: UUID, idempotencyKey: String, order: ChargeOrder): IssuedCharge
+    /** Cambia los datos para la factura. @throws org.stuvvion.stuvpayments.shared.domain.InvalidInputException */
+    suspend fun setBuyer(organizationId: UUID, obligationId: UUID, buyer: Buyer)
     suspend fun brief(organizationId: UUID, obligationId: UUID): ReceivableBrief?
     suspend fun incident(organizationId: UUID, incidentId: UUID): IncidentBrief?
     /** Pendientes que vencen ese día, por id. [after]: último id recibido. */
@@ -38,8 +40,11 @@ interface ReceivablesApi {
     suspend fun search(organizationId: UUID, filter: ReceivableFilter, limit: Int): ReceivableMatches
 }
 
+/** [channel]: CARD, CASH, TRANSFER u OTHER. */
+class PaidReceivable(val organizationId: UUID, val obligationId: UUID, val paymentId: UUID, val reference: String, val payerName: String, val amountCents: Long, val channel: String, val at: Instant)
+
 /** Se llama dentro de la transacción que registra el pago: si falla, el pago tampoco se registra y Nuvei reintenta el aviso. */
 interface ReceivableListener {
-    suspend fun paid(obligationId: UUID, at: Instant)
+    suspend fun paid(payment: PaidReceivable)
     suspend fun refunded(obligationId: UUID, at: Instant)
 }

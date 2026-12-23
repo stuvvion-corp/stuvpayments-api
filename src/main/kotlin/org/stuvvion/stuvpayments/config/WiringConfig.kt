@@ -32,6 +32,7 @@ import org.stuvvion.stuvpayments.audit.application.AuditService
 import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiGateway
 import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiUrls
 import org.stuvvion.stuvpayments.collections.adapter.persistence.R2dbcCollectionRepository
+import org.stuvvion.stuvpayments.collections.api.ReceivableListener
 import org.stuvvion.stuvpayments.collections.application.LinkGateway
 import org.stuvvion.stuvpayments.collections.application.NoticeVerifier
 import org.stuvvion.stuvpayments.collections.application.ObligationService
@@ -40,6 +41,13 @@ import org.stuvvion.stuvpayments.collections.application.PaymentService
 import org.stuvvion.stuvpayments.collections.application.ReceivablesFacade
 import org.stuvvion.stuvpayments.collections.application.RefundGateway
 import org.stuvvion.stuvpayments.collections.application.ReportService
+import org.stuvvion.stuvpayments.invoicing.adapter.InvoiceScheduler
+import org.stuvvion.stuvpayments.invoicing.adapter.ManagementTokens
+import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcInvoiceRepository
+import org.stuvvion.stuvpayments.invoicing.adapter.StuvvionInvoiceIssuer
+import org.stuvvion.stuvpayments.invoicing.application.InvoiceIssuer
+import org.stuvvion.stuvpayments.invoicing.application.InvoiceQueue
+import org.stuvvion.stuvpayments.invoicing.application.InvoicingService
 import org.stuvvion.stuvpayments.ledger.adapter.R2dbcLedgerRepository
 import org.stuvvion.stuvpayments.ledger.application.LedgerService
 import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
@@ -84,8 +92,8 @@ class WiringConfig {
         db: DatabaseClient, accounts: NuveiAccountService, gateway: LinkGateway, tx: TransactionRunner, clock: Clock, @Value("\${stuvpayments.public-url}") publicUrl: String,
     ) = PaymentLinkService(R2dbcCollectionRepository(db), accounts, gateway, tx, clock, publicUrl)
 
-    @Bean fun paymentService(db: DatabaseClient, accounts: NuveiAccountService, verifier: NoticeVerifier, ledger: LedgerService, tx: TransactionRunner, clock: Clock, tokens: TokenService, refunds: RefundGateway) =
-        PaymentService(R2dbcCollectionRepository(db), accounts, verifier, ledger, tx, clock, tokens, refunds)
+    @Bean fun paymentService(db: DatabaseClient, accounts: NuveiAccountService, verifier: NoticeVerifier, ledger: LedgerService, tx: TransactionRunner, clock: Clock, listeners: List<ReceivableListener>, refunds: RefundGateway) =
+        PaymentService(R2dbcCollectionRepository(db), accounts, verifier, ledger, tx, clock, listeners, refunds)
 
     @Bean fun reportService(db: DatabaseClient, clock: Clock) = ReportService(R2dbcCollectionRepository(db), clock)
     @Bean fun settlementService(db: DatabaseClient, payments: PaymentService, tx: TransactionRunner, clock: Clock) = SettlementService(R2dbcSettlementRepository(db), payments, tx, clock)
@@ -107,6 +115,20 @@ class WiringConfig {
 
     @Bean fun reminderService(db: DatabaseClient, receivables: ReceivablesFacade, accounts: NuveiAccountService, mail: MailSender, tx: TransactionRunner, clock: Clock) =
         ReminderService(R2dbcReminderRepository(db), receivables, accounts, mail, tx, clock)
+
+    /** Sin reintentos automáticos de red: los decide la cola. */
+    @Bean fun invoiceIssuer(
+        builder: WebClient.Builder, clock: Clock, @Value("\${stuvpayments.invoicing.url}") url: String, @Value("\${stuvpayments.management.url}") management: String,
+        @Value("\${stuvpayments.management.client-id}") clientId: String, @Value("\${stuvpayments.management.client-secret}") secret: String,
+    ): InvoiceIssuer {
+        val web = builder.clone().codecs { it.defaultCodecs().maxInMemorySize(5 * 1024 * 1024) }.clientConnector(ReactorClientHttpConnector(HttpClient.create().disableRetry(true))).build()
+        return StuvvionInvoiceIssuer(web, url.trimEnd('/'), ManagementTokens(web, management.trimEnd('/'), clientId, secret, clock))
+    }
+
+    @Bean fun invoiceQueue(db: DatabaseClient, issuer: InvoiceIssuer) = InvoiceQueue(R2dbcInvoiceRepository(db), issuer)
+    @Bean fun invoicingService(db: DatabaseClient, receivables: ReceivablesFacade, issuer: InvoiceIssuer, tx: TransactionRunner, clock: Clock) =
+        InvoicingService(R2dbcInvoiceRepository(db), receivables, issuer, tx, clock)
+    @Bean fun invoiceScheduler(invoicing: InvoicingService) = InvoiceScheduler(invoicing)
 
     @Bean fun reminderScheduler(reminders: ReminderService) = ReminderScheduler(reminders)
 }

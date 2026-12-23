@@ -6,11 +6,13 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.collections.api.PaidReceivable
 import org.stuvvion.stuvpayments.collections.api.ReceivableListener
 import org.stuvvion.stuvpayments.collections.api.SettlementApi
 import org.stuvvion.stuvpayments.collections.api.SettlementResult
 import org.stuvvion.stuvpayments.collections.domain.CollectionCalendar
 import org.stuvvion.stuvpayments.collections.domain.IncidentKind
+import org.stuvvion.stuvpayments.collections.domain.Obligation
 import org.stuvvion.stuvpayments.collections.domain.ObligationStatus
 import org.stuvvion.stuvpayments.collections.domain.Payment
 import org.stuvvion.stuvpayments.collections.domain.PaymentChannel
@@ -29,7 +31,7 @@ import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 
 class PaymentService(
     private val repo: CollectionRepository, private val accounts: NuveiAccountsApi, private val verifier: NoticeVerifier, private val ledger: LedgerApi,
-    private val tx: TransactionRunner, private val clock: Clock, private val listener: ReceivableListener, private val refunds: RefundGateway,
+    private val tx: TransactionRunner, private val clock: Clock, private val listeners: List<ReceivableListener>, private val refunds: RefundGateway,
 ) : SettlementApi {
 
     /** false si el aviso no es auténtico. Repetir un aviso no tiene efecto. Todo se guarda en una transacción o no se guarda nada. */
@@ -72,7 +74,7 @@ class PaymentService(
             Posting(if (excess) LedgerAccount.PAYER_CREDIT else LedgerAccount.PAYER_RECEIVABLE, -payment.amountCents),
         ))
         if (excess) repo.openIncident(org, IncidentKind.EXCESS_PAYMENT, notice.providerTx, o.id, "obligation was already ${o.status.name.lowercase()}: refund this payment", now)
-        else { repo.setStatus(o.id, ObligationStatus.PAID, now); listener.paid(o.id, now) }
+        else { repo.setStatus(o.id, ObligationStatus.PAID, now); announce(o, payment) }
     }
 
     /** Quien llama ya bloqueó la transacción con [CollectionRepository.lockTransaction]. */
@@ -85,7 +87,7 @@ class PaymentService(
             Posting(if (seen.excess) LedgerAccount.PAYER_CREDIT else LedgerAccount.REFUNDS, seen.amountCents),
             Posting(if (seen.channel == PaymentChannel.CARD) LedgerAccount.PROVIDER_RECEIVABLE else LedgerAccount.CLIENT_DIRECT, -seen.amountCents),
         ))
-        if (!seen.excess) { repo.setStatus(seen.obligationId, ObligationStatus.REFUNDED, now); listener.refunded(seen.obligationId, now) }
+        if (!seen.excess) { repo.setStatus(seen.obligationId, ObligationStatus.REFUNDED, now); listeners.forEach { it.refunded(seen.obligationId, now) } }
     }
 
     /** Registra un cobro hecho fuera de Nuvei. Si alguien estaba pagando con tarjeta a la vez, ese segundo pago queda como pago de más. */
@@ -105,7 +107,7 @@ class PaymentService(
             repo.openLink(o.id)?.let { repo.closeLink(it.id) }
             ledger.post(org, EntryKind.PAYMENT_APPROVED, id, now, listOf(Posting(LedgerAccount.CLIENT_DIRECT, o.amountCents), Posting(LedgerAccount.PAYER_RECEIVABLE, -o.amountCents)))
             repo.setStatus(o.id, ObligationStatus.PAID, now)
-            listener.paid(o.id, now)
+            announce(o, payment)
             payment
         }
     }
@@ -142,6 +144,11 @@ class PaymentService(
         val found = repo.payment(org, id) ?: throw NotFoundException("payment")
         repo.lockTransaction(org, found.providerTx)
         return repo.payment(org, id)!!
+    }
+
+    private suspend fun announce(o: Obligation, p: Payment) {
+        val paid = PaidReceivable(o.organizationId, o.id, p.id, o.reference, o.payerName, p.amountCents, p.channel.name, p.approvedAt)
+        listeners.forEach { it.paid(paid) }
     }
 
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)

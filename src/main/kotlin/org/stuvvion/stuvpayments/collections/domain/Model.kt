@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import org.stuvvion.stuvpayments.collections.api.Buyer
 
 enum class ObligationStatus { PENDING, PAID, CANCELLED, REFUNDED }
 
@@ -12,6 +13,7 @@ data class Obligation(
     val id: UUID, val organizationId: UUID, val reference: String, val publicToken: String, val payerName: String, val payerEmail: String, val concept: String,
     /** Total, con IVA incluido. */
     val amountCents: Long, val vatPercent: BigDecimal, val dueDate: LocalDate?, val status: ObligationStatus, val createdAt: Instant, val updatedAt: Instant,
+    val buyer: Buyer? = null,
 )
 
 /** Enlace pedido a Nuvei. [url] es null mientras se crea. Un enlace cerrado todavía puede traer un pago que se hizo antes de cerrarlo. */
