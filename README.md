@@ -108,6 +108,14 @@ Con `INVOICING_URL` y la cuenta de servicio de Management configuradas, cada org
 - **Devoluciones.** Si aún no se envió, se cancela. Si ya se autorizó, se emite sola la nota de crédito por el total, con la misma protección contra duplicados y aunque la facturación se haya apagado después. Si el SRI la rechaza, el propietario puede volver a emitirla o anotar cómo se resolvió.
 - **Consumidor final.** Desde el 1 de enero de 2026 esas facturas [no se anulan ni admiten nota de crédito](https://nmslaw.com.ec/blog/2026/01/04/anulacion-comprobantes-electronicos-2026-ecuador/): si se devuelve el pago, quedan marcadas (`NOT_ALLOWED`) para que lo resuelva el contador. **Debe confirmarlo un contador.**
 
+Las facturas a consumidor final no admiten nota de crédito. Para evitarlas, el propietario puede exigir la identificación del cliente en cada cobro nuevo (`PUT /api/v1/charge-settings`); viene apagado y también se aplica a las claves de API. No cambia los cobros ya creados.
+
+## Reclamos
+
+Desde la página de pago (`/p/{token}/reclamo`) quien paga presenta un reclamo sin cuenta, recibe un número y ve ahí la respuesta; quien tenga el enlace ve las respuestas, pero no el nombre ni el contacto. La organización también registra los que llegan por otra vía (`POST /api/v1/obligations/{id}/claims`), los responde (`POST /api/v1/claims/{id}/answer`), los mide (`GET /api/v1/claims/summary`) y los descarga (`GET /api/v1/reports/claims.csv`). Si la persona dejó un correo, la respuesta también se le envía.
+
+Guarda lo que pide el [artículo 5 del Reglamento a la Ley de Defensa del Consumidor](https://quito.gob.ec/lotaip2013/a/REGLAMENTO_GENERAL_A_LA_LEY_DE_DEFENSA_DEL_CONSUMIDOR.pdf): motivo, fecha del problema y pedido. El plazo viene en 15 días calendario y cada organización lo cambia entre 1 y 30 (`PUT /api/v1/claim-settings`). Ese es el máximo del artículo 33 para servicios públicos domiciliarios; no encontramos uno general. **Debe confirmarlo un abogado**, y los plazos de cada contrato prevalecen.
+
 ## Datos personales
 
 El propietario busca a una persona por correo o identificación (de la factura o de una firma) y ve qué pasará antes de confirmarlo. No se puede deshacer.
@@ -125,6 +133,12 @@ Se devuelve el pago completo; Nuvei no documenta la devolución parcial para Ecu
 
 - Cada pago guarda su **día contable** al registrarse. Lo cobrado desde la hora de corte pasa al día siguiente, saltando feriados y fines de semana si así se configura. Cambiar el calendario no mueve lo ya registrado. Una devolución cuenta en el día en que se hace.
 - La **bitácora** guarda usuario, hora, IP, operación y resultado de cada cambio y descarga, también de los rechazados, y nunca el contenido enviado. PostgreSQL rechaza modificarla o borrarla; quien administre la base podría quitar esa protección.
+
+## Alertas y disponibilidad
+
+Cada cinco minutos se repasa la bitácora del día y se avisa cuando una misma persona llega a 5 devoluciones, 10 anulaciones, 10 intentos sin permiso, 20 descargas, 4 direcciones IP o 5 eliminaciones de datos personales (`AlertKind`; una clave de API, 200 descargas). Son límites iniciales elegidos por nosotros, no una norma. Solo avisa: no bloquea a nadie. Se ven en `GET /api/v1/alerts`, se cierran con una nota (`POST /api/v1/alerts/{id}/review`) y se abren de nuevo si la cuenta llega al doble. El propietario puede recibirlas por correo (`PUT /api/v1/alert-settings`).
+
+La disponibilidad se mide con un latido cada 15 segundos que también comprueba la base (`GET /api/v1/availability`, por mes, con cada interrupción). Una pausa de hasta 45 segundos no cuenta. Las paradas para actualizar sí cuentan. Como mide desde dentro, **no ve los fallos del dominio, de Nginx ni de la red**: para un compromiso contractual hace falta además un monitor externo que consulte `/actuator/health`.
 
 ## Inteligencia artificial
 

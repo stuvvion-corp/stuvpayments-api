@@ -9,6 +9,7 @@ import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
@@ -59,6 +60,8 @@ data class IncidentResponse(
 )
 
 class ResolutionRequest(val resolution: String)
+/** [requireBuyer]: cada cobro nuevo debe identificar al cliente. */
+data class ChargeSettingsBody(val requireBuyer: Boolean)
 
 @RestController
 @RequestMapping("/api/v1")
@@ -66,6 +69,12 @@ class ObligationController(private val obligations: ObligationService, private v
 
     @GetMapping("/summary")
     suspend fun summary(auth: Authentication): CollectionSummary = obligations.summary(auth.organizationId())
+
+    @GetMapping("/charge-settings")
+    suspend fun settings(auth: Authentication) = ChargeSettingsBody(obligations.requiresBuyer(auth.organizationId()))
+
+    @PutMapping("/charge-settings")
+    suspend fun save(auth: Authentication, @RequestBody b: ChargeSettingsBody): ChargeSettingsBody { obligations.saveRequiresBuyer(auth.owner(), b.requireBuyer); return b }
 
     /** Cualquier miembro puede crear cobros; anularlos es del propietario. */
     @PostMapping("/obligations")

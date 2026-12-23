@@ -67,6 +67,8 @@ interface CollectionRepository {
     suspend fun incident(organizationId: UUID, id: UUID): Incident?
     suspend fun resolveIncident(organizationId: UUID, id: UUID, by: String, resolution: String, at: Instant): Boolean
 
+    suspend fun requiresBuyer(organizationId: UUID): Boolean
+    suspend fun saveRequiresBuyer(organizationId: UUID, required: Boolean)
     suspend fun calendar(organizationId: UUID): CollectionCalendar?
     suspend fun saveCalendar(organizationId: UUID, calendar: CollectionCalendar, by: String, at: Instant)
     suspend fun dailyCloses(organizationId: UUID, from: LocalDate, to: LocalDate): List<DailyClose>

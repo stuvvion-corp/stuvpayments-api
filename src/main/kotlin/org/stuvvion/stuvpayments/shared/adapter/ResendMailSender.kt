@@ -1,4 +1,4 @@
-package org.stuvvion.stuvpayments.reminders.adapter
+package org.stuvvion.stuvpayments.shared.adapter
 
 import java.time.Duration
 import java.util.UUID
@@ -7,8 +7,8 @@ import kotlinx.coroutines.reactor.awaitSingle
 import org.slf4j.LoggerFactory
 import org.springframework.web.reactive.function.client.WebClient
 import org.springframework.web.reactive.function.client.WebClientRequestException
-import org.stuvvion.stuvpayments.reminders.application.Mail
-import org.stuvvion.stuvpayments.reminders.application.MailSender
+import org.stuvvion.stuvpayments.shared.application.Mail
+import org.stuvvion.stuvpayments.shared.application.MailSender
 import org.stuvvion.stuvpayments.shared.domain.ProviderException
 
 /** API de Resend, con la misma clave y el mismo remitente que Management y Facturación. No registra texto ni destinatario. Contrato: https://resend.com/docs/api-reference/emails/send-email */

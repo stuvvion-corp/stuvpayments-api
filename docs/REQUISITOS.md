@@ -21,6 +21,9 @@ Actualizado el 23 de diciembre de 2026.
 | Cierre diario con hora de corte, y reportes descargables | Hecho |
 | API para que una entidad consulte deudas y registre pagos | Hecho, con aviso firmado cuando se paga o se devuelve |
 | Factura electrónica de cada pago | Hecho, por STUVVION Facturación. Falta probarla con el sistema real y el ambiente de pruebas del SRI. La nota de crédito de una devolución también sale sola, salvo en facturas a consumidor final, donde el SRI no la admite |
+| Registro de reclamos con plazo de respuesta | Hecho: quien paga reclama desde su enlace de pago y la organización también los registra. Falta confirmar el plazo legal (viene en 15 días) |
+| Alertas de comportamiento anormal | Hecho: seis reglas sobre la bitácora, con aviso por correo. Falta ajustar los límites con uso real |
+| Medir la disponibilidad | Hecho, desde dentro del servicio. Falta contratar un monitor externo si el contrato exige medirla desde fuera |
 | Eliminar datos personales a pedido | Hecho, conservando siete años lo que respalda un pago. Falta que un abogado confirme el criterio |
 
 ## Decisiones
