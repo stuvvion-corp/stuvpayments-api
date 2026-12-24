@@ -26,6 +26,9 @@ import org.stuvvion.stuvpayments.ai.adapter.ManagementAiPlan
 import org.stuvvion.stuvpayments.ai.adapter.UsageScheduler
 import org.stuvvion.stuvpayments.ai.application.TokenService
 import org.stuvvion.stuvpayments.shared.adapter.ManagementTokens
+import org.stuvvion.stuvpayments.points.adapter.PointScheduler
+import org.stuvvion.stuvpayments.points.adapter.R2dbcPointRepository
+import org.stuvvion.stuvpayments.points.application.PointService
 import org.stuvvion.stuvpayments.audit.adapter.AlertScheduler
 import org.stuvvion.stuvpayments.audit.adapter.AuditFilter
 import org.stuvvion.stuvpayments.audit.adapter.R2dbcAlertRepository
@@ -124,6 +127,11 @@ class WiringConfig {
 
     @Bean fun reportService(db: DatabaseClient, clock: Clock) = ReportService(R2dbcCollectionRepository(db), clock)
     @Bean fun settlementService(db: DatabaseClient, payments: PaymentService, tx: TransactionRunner, clock: Clock) = SettlementService(R2dbcSettlementRepository(db), payments, tx, clock)
+
+    @Bean fun pointService(db: DatabaseClient, obligations: ObligationService, accounts: NuveiAccountService, clock: Clock, @Value("\${stuvpayments.public-url}") publicUrl: String) =
+        PointService(R2dbcPointRepository(db), obligations, accounts, clock, publicUrl)
+
+    @Bean fun pointScheduler(points: PointService) = PointScheduler(points)
 
     @Bean fun receivablesFacade(db: DatabaseClient, obligations: ObligationService, links: PaymentLinkService, accounts: NuveiAccountService) =
         ReceivablesFacade(R2dbcCollectionRepository(db), obligations, links, accounts)

@@ -35,12 +35,12 @@ import org.stuvvion.stuvpayments.shared.adapter.owner
 /** [amountCents] es el total con IVA incluido. [vatPercent] es obligatorio: depende de lo que se cobra. [buyer]: a nombre de quién va la factura; sin él, consumidor final. */
 class ObligationRequest(
     val reference: String, val payerName: String, val payerEmail: String, val concept: String, val amountCents: Long, val vatPercent: BigDecimal, val dueDate: LocalDate?,
-    val buyer: Buyer? = null,
+    val buyer: Buyer? = null, val returnUrl: String? = null,
 )
 
 data class ObligationResponse(
     val id: UUID, val reference: String, val payerName: String, val payerEmail: String, val concept: String, val amountCents: Long, val vatPercent: BigDecimal,
-    val dueDate: LocalDate?, val status: ObligationStatus, val paymentUrl: String, val createdAt: Instant, val updatedAt: Instant, val buyer: Buyer?,
+    val dueDate: LocalDate?, val status: ObligationStatus, val paymentUrl: String, val createdAt: Instant, val updatedAt: Instant, val buyer: Buyer?, val returnUrl: String?,
 )
 
 data class PaymentResponse(
@@ -59,6 +59,7 @@ data class IncidentResponse(
     val resolvedAt: Instant?, val resolvedBy: String?, val resolution: String?,
 )
 
+class PayerRequest(val payerName: String, val payerEmail: String)
 class ResolutionRequest(val resolution: String)
 /** [url] vacía: sin aviso. */
 data class PrivacyNoticeBody(val url: String)
@@ -88,7 +89,7 @@ class ObligationController(private val obligations: ObligationService, private v
     @PostMapping("/obligations")
     @ResponseStatus(HttpStatus.CREATED)
     suspend fun create(auth: Authentication, @RequestHeader("Idempotency-Key") key: String, @RequestBody b: ObligationRequest): ObligationResponse =
-        obligations.create(auth.organizationId(), key, NewObligation(b.reference, b.payerName, b.payerEmail, b.concept, b.amountCents, b.vatPercent, b.dueDate, b.buyer)).view()
+        obligations.create(auth.organizationId(), key, NewObligation(b.reference, b.payerName, b.payerEmail, b.concept, b.amountCents, b.vatPercent, b.dueDate, b.buyer, b.returnUrl)).view()
 
     /** De la más reciente a la más antigua. [before]: id de la última fila recibida. Con [reference] busca solo esa. */
     @GetMapping("/obligations")
@@ -100,6 +101,11 @@ class ObligationController(private val obligations: ObligationService, private v
     @GetMapping("/obligations/{id}")
     suspend fun detail(auth: Authentication, @PathVariable id: UUID): ObligationDetailResponse =
         obligations.detail(auth.organizationId(), id).let { ObligationDetailResponse(it.obligation.view(), it.payments.map { p -> p.view() }) }
+
+    /** Corrige el nombre o el correo de a quién se cobra. */
+    @PutMapping("/obligations/{id}/payer")
+    suspend fun correctPayer(auth: Authentication, @PathVariable id: UUID, @RequestBody b: PayerRequest): ObligationResponse =
+        obligations.correctPayer(auth.owner(), id, b.payerName, b.payerEmail).view()
 
     @PostMapping("/obligations/{id}/cancel")
     suspend fun cancel(auth: Authentication, @PathVariable id: UUID): ObligationResponse = obligations.cancel(auth.owner(), id).view()
@@ -128,7 +134,7 @@ class ObligationController(private val obligations: ObligationService, private v
     suspend fun resolve(auth: Authentication, @PathVariable id: UUID, @RequestBody body: ResolutionRequest) = obligations.resolveIncident(auth.owner(), id, auth.name, body.resolution)
 
     private fun Obligation.view() =
-        ObligationResponse(id, reference, payerName, payerEmail, concept, amountCents, vatPercent, dueDate, status, links.pageUrl(this), createdAt, updatedAt, buyer)
+        ObligationResponse(id, reference, payerName, payerEmail, concept, amountCents, vatPercent, dueDate, status, links.pageUrl(this), createdAt, updatedAt, buyer, returnUrl)
     private fun Payment.view() = PaymentResponse(id, obligationId, providerTx, authorizationCode, amountCents, excess, status, approvedAt, reversedAt, settledAt, netCents, businessDate, channel, recordedBy, refundRequestedAt)
     private fun Incident.view() = IncidentResponse(id, kind, providerTx, obligationId, detail, createdAt, resolvedAt, resolvedBy, resolution)
 }

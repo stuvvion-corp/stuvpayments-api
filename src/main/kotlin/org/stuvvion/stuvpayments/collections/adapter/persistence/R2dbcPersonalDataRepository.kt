@@ -21,7 +21,7 @@ class R2dbcPersonalDataRepository(private val db: DatabaseClient) : PersonalData
     override suspend fun eraseAll(obligationId: UUID, at: Instant) {
         db.sql(
             """UPDATE obligation SET reference = 'ELIMINADO-' || id, payer_name = 'Datos eliminados', payer_email = '', concept = 'Datos eliminados', request_hash = '',
-                 buyer_id_type = NULL, buyer_id = NULL, buyer_name = NULL, buyer_address = NULL, erase_on = NULL, erased_at = :at, updated_at = :at WHERE id = :id""",
+                 buyer_id_type = NULL, buyer_id = NULL, buyer_name = NULL, buyer_address = NULL, return_url = NULL, erase_on = NULL, erased_at = :at, updated_at = :at WHERE id = :id""",
         ).bind("at", at.utc()).bind("id", obligationId).fetch().awaitRowsUpdated()
     }
 

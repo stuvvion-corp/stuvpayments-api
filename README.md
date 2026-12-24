@@ -19,6 +19,7 @@ API y página de pago de STUVVION PAYMENTS: Spring Boot, Kotlin, WebFlux y Postg
 | `receipts` | Correo que confirma cada pago y devolución. Común |
 | `claims` | Libro de reclamos. Común |
 | `availability` | Disponibilidad del servicio por mes. Común |
+| `points` | STUV QR: puntos de cobro con QR fijo por local o caja |
 | `collections` | STUV COLLECT: deudas, página de pago, avisos, reembolsos, pagos en caja, cierre diario y reportes |
 
 ## STUV COLLECT
@@ -34,6 +35,13 @@ Cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nu
 4. Nuvei envía un aviso firmado (`POST /webhooks/nuvei/{cuenta}`). Es lo único que confirma un pago; volver a la página no confirma nada.
 5. El cliente sube el archivo de liquidación (`POST /api/v1/settlements`, `text/csv`) y ve qué cuadra y qué no.
 
+## STUV PAY y STUV QR
+
+- **Tienda en línea.** `POST /api/v1/obligations` admite `returnUrl` (`https`): la página de pago muestra "Volver a …". Volver no confirma el pago; lo confirma el aviso al sistema de la organización.
+- **QR dinámico.** El `paymentUrl` de cualquier cobro puede mostrarse como QR.
+- **QR fijo.** Cada punto de cobro (local, caja) tiene una dirección `/q/…`. Quien la abre escribe sus datos (y el valor, si el punto no lo fija) y pasa a la página de pago. La referencia empieza con el código del punto. Los cobros de QR sin pagar se anulan a las 24 horas; hay un tope de 120 por hora y punto.
+- Estos QR abren la página de pago de la organización. **No son un QR interbancario**: eso exige convenios que no existen.
+
 ## API
 
 JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#conectar-otro-sistema)). Los operadores (`MEMBER`) consultan, crean cobros, toman firmas y, si el propietario los autoriza, registran pagos en caja. Anular, reembolsar, conciliar, resolver diferencias, los horarios y la cuenta de Nuvei: solo `OWNER`. Importes en centavos de USD.
@@ -44,9 +52,10 @@ JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#cone
 | `POST /api/v1/obligations` | Crear deuda. Exige `Idempotency-Key`; misma clave con otros datos: 409 |
 | `GET /api/v1/obligations` | Lista. Filtros `status`, `before`, `limit`; `reference` busca una |
 | `GET /api/v1/obligations/{id}` | Detalle con sus pagos |
+| `PUT /api/v1/obligations/{id}/payer` | Corregir el nombre o el correo de a quién se cobra (propietario) |
 | `POST /api/v1/obligations/{id}/cancel` | Anular una deuda pendiente |
 | `POST /api/v1/obligations/{id}/payments` | Registrar un pago en efectivo, por transferencia u otro medio |
-| `POST /api/v1/payments/{id}/refund` | Devolver un pago completo |
+| `POST /api/v1/payments/{id}/refund` | Devolver un pago completo. No hay devolución parcial: Nuvei la rechaza con la adquirente de Ecuador (probado en su ambiente de pruebas el 24/12/2026) |
 | `GET, PUT /api/v1/collection-calendar` | Hora de corte, fines de semana y feriados |
 | `GET /api/v1/reports/daily`, `daily.csv`, `payments.csv`, `audit.csv` | Reportes entre `from` y `to`, hasta 366 días |
 | `GET /api/v1/audit` | Bitácora. Propietario y personas de solo lectura |
@@ -73,6 +82,7 @@ JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#cone
 | `POST /api/v1/settlements` | Importar una liquidación |
 | `GET /api/v1/incidents`, `POST /api/v1/incidents/{id}/resolve` | Diferencias que revisa una persona |
 | `GET /api/v1/ledger/balances` | Totales por cuenta contable |
+| `GET, POST /api/v1/collection-points`, `PUT …/{id}` | Puntos de cobro con QR fijo |
 
 Fuera de su horario, un operador recibe 403 con el código `outside_schedule`.
 

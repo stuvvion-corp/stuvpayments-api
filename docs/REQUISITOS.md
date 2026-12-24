@@ -1,6 +1,6 @@
 # Requisitos y estado
 
-Actualizado el 23 de diciembre de 2026.
+Actualizado el 24 de diciembre de 2026.
 
 | Requisito | Estado |
 |---|---|
@@ -16,7 +16,7 @@ Actualizado el 23 de diciembre de 2026.
 | Correo que confirma cada pago y devolución | Hecho, con la transacción y la autorización, como exige Nuvei. Falta probar con el correo real |
 | Recordatorios automáticos por correo | Hecho. Falta probar con el correo real |
 | Cobro real con Nuvei | El 23/12/2026 se creó un enlace, se pagó con tarjeta de prueba y se devolvió en el ambiente de pruebas de Nuvei, con peticiones iguales a las de este código. Falta hacerlo con el sistema desplegado, incluido el aviso de pago, y en producción |
-| Reembolsos | Hecho, solo del total. Las credenciales de LinkToPay sirven para devolver, comprobado en el ambiente de pruebas de Nuvei |
+| Reembolsos | Hecho, solo del total. La devolución parcial la rechaza Nuvei (`The partial refund is not supported by carrier`, probado el 24/12/2026 con la adquirente DataFast). Las credenciales de LinkToPay sirven para devolver, comprobado en el ambiente de pruebas de Nuvei |
 | Pagos en caja (efectivo, transferencia) | Hecho. Solo los registra quien el propietario autoriza |
 | Bitácora con usuario, hora e IP, y personas de solo lectura | Hecho |
 | Cierre diario con hora de corte, y reportes descargables | Hecho |
@@ -26,6 +26,9 @@ Actualizado el 23 de diciembre de 2026.
 | Alertas de comportamiento anormal | Hecho: seis reglas sobre la bitácora, con aviso por correo. Falta ajustar los límites con uso real |
 | Medir la disponibilidad | Hecho, desde dentro del servicio. Falta contratar un monitor externo si el contrato exige medirla desde fuera |
 | Eliminar datos personales a pedido | Hecho, conservando siete años lo que respalda un pago. Falta que un abogado confirme el criterio |
+| Corregir el nombre y el correo de un cobro | Hecho |
+| STUV PAY: pasarela para tiendas en línea | Hecho: API, enlace de pago, aviso firmado y regreso a la tienda. Solo tarjeta, por la cuenta de Nuvei de cada cliente |
+| STUV QR: fijo y dinámico | Hecho como QR que abre la página de pago. No es un QR interbancario |
 
 ## Decisiones
 

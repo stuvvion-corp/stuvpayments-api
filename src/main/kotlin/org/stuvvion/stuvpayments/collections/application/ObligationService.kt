@@ -10,6 +10,8 @@ import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
 import org.stuvvion.stuvpayments.collections.api.Buyer
+import org.stuvvion.stuvpayments.collections.api.NewCharge
+import org.stuvvion.stuvpayments.collections.api.OpenedCharge
 import org.stuvvion.stuvpayments.collections.api.ObligationsApi
 import org.stuvvion.stuvpayments.collections.domain.BuyerRules
 import org.stuvvion.stuvpayments.collections.domain.CollectionSummary
@@ -29,7 +31,7 @@ import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 
 data class NewObligation(
     val reference: String, val payerName: String, val payerEmail: String, val concept: String, val amountCents: Long, val vatPercent: BigDecimal, val dueDate: LocalDate?,
-    val buyer: Buyer? = null,
+    val buyer: Buyer? = null, val returnUrl: String? = null,
 )
 
 class ObligationDetail(val obligation: Obligation, val payments: List<Payment>)
@@ -50,7 +52,7 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
         val token = ByteArray(24).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
         val created = Obligation(
             UUID.randomUUID(), organizationId, clean.reference, token, clean.payerName, clean.payerEmail, clean.concept, clean.amountCents, clean.vatPercent, clean.dueDate,
-            ObligationStatus.PENDING, now, now, clean.buyer,
+            ObligationStatus.PENDING, now, now, clean.buyer, clean.returnUrl,
         )
         val inserted = tx.inTransaction {
             repo.insertObligation(created, key, hash).also {
@@ -62,16 +64,15 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
         return if (inserted) created else existing(organizationId, key, hash) ?: throw ConflictException("reference already exists")
     }
 
-    suspend fun requiresBuyer(organizationId: UUID): Boolean = repo.requiresBuyer(organizationId)
+    override suspend fun requiresBuyer(organizationId: UUID): Boolean = repo.requiresBuyer(organizationId)
     /** Vale para los cobros que se creen desde ahora. */
     suspend fun saveRequiresBuyer(organizationId: UUID, required: Boolean) = repo.saveRequiresBuyer(organizationId, required)
 
-    suspend fun privacyUrl(organizationId: UUID): String = repo.privacyUrl(organizationId)
+    override suspend fun privacyUrl(organizationId: UUID): String = repo.privacyUrl(organizationId)
     /** Lo muestran las páginas de pago y de reclamos. Vacío: se quita. */
     suspend fun savePrivacyUrl(organizationId: UUID, url: String): String {
         val clean = url.trim()
-        val u = runCatching { URI(clean) }.getOrNull()
-        if (clean.isNotEmpty() && (clean.length > 500 || u?.scheme != "https" || u.host?.contains('.') != true || u.userInfo != null)) throw InvalidInputException("privacy url must be https://host/path")
+        if (clean.isNotEmpty() && !https(clean)) throw InvalidInputException("privacy url must be https://host/path")
         repo.savePrivacyUrl(organizationId, clean)
         return clean
     }
@@ -108,6 +109,26 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
         repo.setBuyer(id, BuyerRules.validated(buyer), now())
     }
 
+    /** Corrige a quién se cobra (derecho de rectificación). Las facturas ya emitidas no cambian; los correos pendientes salen a la dirección nueva. */
+    suspend fun correctPayer(organizationId: UUID, id: UUID, name: String, email: String): Obligation = tx.inTransaction {
+        repo.obligation(organizationId, id) ?: throw NotFoundException("obligation")
+        val o = repo.lockObligation(id)!!
+        if (o.payerEmail.isEmpty()) throw ConflictException("personal data of this obligation was erased")
+        val cleanName = text(name, "payerName", 100)
+        val cleanEmail = email(email)
+        val now = now()
+        repo.setPayer(id, cleanName, cleanEmail, now)
+        o.copy(payerName = cleanName, payerEmail = cleanEmail, updatedAt = now)
+    }
+
+    override suspend fun openCharge(organizationId: UUID, key: String, charge: NewCharge): OpenedCharge =
+        create(organizationId, key, NewObligation(charge.reference, charge.payerName, charge.payerEmail, charge.concept, charge.amountCents, charge.vatPercent, null, charge.buyer))
+            .let { OpenedCharge(it.id, it.publicToken) }
+
+    override suspend fun cancelUnpaid(organizationId: UUID, obligationId: UUID): Boolean = try {
+        cancel(organizationId, obligationId).status == ObligationStatus.CANCELLED
+    } catch (_: ConflictException) { false }
+
     suspend fun summary(organizationId: UUID): CollectionSummary = repo.summary(organizationId)
 
     override suspend fun statement(organizationId: UUID, obligationId: UUID): String? = repo.obligation(organizationId, obligationId)?.let {
@@ -130,14 +151,23 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     }
 
     private fun validated(i: NewObligation): NewObligation {
-        val email = i.payerEmail.trim()
-        if (email.length > 250 || !EMAIL.matches(email)) throw InvalidInputException("payerEmail is not valid")
+        val email = email(i.payerEmail)
         if (i.amountCents !in 1..MAX_CENTS) throw InvalidInputException("amountCents must be between 1 and $MAX_CENTS")
         if (i.vatPercent < BigDecimal.ZERO || i.vatPercent >= BigDecimal(100) || i.vatPercent.stripTrailingZeros().scale() > 2) throw InvalidInputException("vatPercent is not valid")
         return i.copy(
             reference = text(i.reference, "reference", 60), payerName = text(i.payerName, "payerName", 100), payerEmail = email, concept = text(i.concept, "concept", 200),
             vatPercent = i.vatPercent.setScale(2), buyer = i.buyer?.let(BuyerRules::validated),
+            returnUrl = i.returnUrl?.trim()?.ifEmpty { null }?.also { if (!https(it)) throw InvalidInputException("returnUrl must be https://host/path") },
         )
+    }
+
+    private fun email(v: String): String = v.trim().also {
+        if (it.length > 250 || !EMAIL.matches(it)) throw InvalidInputException("payerEmail is not valid")
+    }
+
+    private fun https(url: String): Boolean {
+        val u = runCatching { URI(url) }.getOrNull()
+        return url.length <= 500 && u?.scheme == "https" && u.host?.contains('.') == true && u.userInfo == null
     }
 
     private fun text(v: String, field: String, max: Int): String {
@@ -147,7 +177,7 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     }
 
     private fun hash(i: NewObligation): String = MessageDigest.getInstance("SHA-256")
-        .digest(listOf(i.reference, i.payerName, i.payerEmail, i.concept, i.amountCents, i.vatPercent, i.dueDate).plus(i.buyer?.let { listOf(it.idType, it.idNumber, it.name, it.address) }.orEmpty()).joinToString("\u0000").toByteArray())
+        .digest(listOf(i.reference, i.payerName, i.payerEmail, i.concept, i.amountCents, i.vatPercent, i.dueDate).plus(i.buyer?.let { listOf(it.idType, it.idNumber, it.name, it.address) }.orEmpty()).plus(listOfNotNull(i.returnUrl)).joinToString("\u0000").toByteArray())
         .joinToString("") { "%02x".format(it) }
 
     private companion object {

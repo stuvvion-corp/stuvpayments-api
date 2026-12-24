@@ -33,6 +33,7 @@ interface CollectionRepository {
     suspend fun lockObligation(id: UUID): Obligation?
     suspend fun obligationByReference(organizationId: UUID, reference: String): Obligation?
     suspend fun setBuyer(id: UUID, buyer: Buyer, at: Instant)
+    suspend fun setPayer(id: UUID, name: String, email: String, at: Instant)
     suspend fun setStatus(id: UUID, status: ObligationStatus, at: Instant)
     suspend fun obligations(organizationId: UUID, status: ObligationStatus?, before: Obligation?, limit: Int): List<Obligation>
 

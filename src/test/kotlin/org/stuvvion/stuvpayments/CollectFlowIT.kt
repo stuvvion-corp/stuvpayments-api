@@ -1,5 +1,7 @@
 package org.stuvvion.stuvpayments
 
+import kotlinx.coroutines.runBlocking
+import java.net.URLEncoder
 import java.sql.DriverManager
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -35,6 +37,8 @@ import tools.jackson.databind.json.JsonMapper
 @SpringBootTest
 class CollectFlowIT {
     @Autowired lateinit var context: ApplicationContext
+
+    @Autowired lateinit var points: org.stuvvion.stuvpayments.points.application.PointService
 
     private val org: UUID = UUID.randomUUID()
     private lateinit var http: WebTestClient
@@ -88,6 +92,79 @@ class CollectFlowIT {
     private fun tx() = "CI-${counter.incrementAndGet()}"
     private fun import(csv: String) = client().post().uri("/api/v1/settlements").contentType(MediaType("text", "csv")).bodyValue(csv).exchange()
     private fun sql(q: String): Long = DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { c -> c.createStatement().executeQuery(q).use { it.next(); it.getLong(1) } }
+
+    // ---- datos de quien paga, regreso a la tienda y QR ----
+    @Test fun `the owner corrects the payer of a charge`() {
+        val d = Debt()
+        fun correct(email: String, role: String = "OWNER") = client(role = role).put().uri("/api/v1/obligations/${d.id}/payer").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("""{"payerName":"Luz Paz Vera","payerEmail":"$email"}""").exchange()
+        correct("luz.vera@example.com", "MEMBER").expectStatus().isForbidden
+        correct("no-es-correo").expectStatus().isBadRequest
+        correct("luz.vera@example.com").expectStatus().isOk
+        assertEquals("luz.vera@example.com", d.detail()["obligation"]["payerEmail"].stringValue())
+        assertEquals("Luz Paz Vera", d.detail()["obligation"]["payerName"].stringValue())
+    }
+
+    @Test fun `the payer page links back to the shop`() {
+        fun charge(url: String) = client().post().uri("/api/v1/obligations").header("Idempotency-Key", "key-${UUID.randomUUID()}").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("""{"reference":"W-${UUID.randomUUID()}","payerName":"Luz","payerEmail":"luz@example.com","concept":"Pedido","amountCents":100,"vatPercent":15,"returnUrl":"$url"}""").exchange()
+        charge("http://tienda.example.com/gracias").expectStatus().isBadRequest
+        val page = charge("https://tienda.example.com/gracias?pedido=1&x=2").expectStatus().isCreated.json()["paymentUrl"].stringValue().removePrefix("https://cobros.example.com")
+        val html = http.get().uri(page).exchange().expectBody(String::class.java).returnResult().responseBody!!
+        assertTrue(html.contains("""href="https://tienda.example.com/gracias?pedido=1&amp;x=2""""))
+    }
+
+    private fun point(code: String, amount: Long? = null, role: String = "OWNER", of: UUID = org) = client(of, role).post().uri("/api/v1/collection-points").contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("""{"code":"$code","name":"Caja <1>","branch":"Matriz","register":"","concept":"Consumo","amountCents":$amount,"vatPercent":15}""").exchange()
+
+    private fun scan(path: String, fields: Map<String, String>) = http.post().uri(path).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+        .bodyValue(fields.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, Charsets.UTF_8)}" }).exchange()
+
+    private fun form(path: String): String = http.get().uri(path).exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
+    private fun nonce(html: String) = Regex("name=\"nonce\" value=\"([^\"]+)\"").find(html)!!.groupValues[1]
+
+    @Test fun `scanning a fixed QR creates one charge and leads to its payment page`() {
+        point("caja1", role = "MEMBER").expectStatus().isForbidden
+        val created = point("caja1").expectStatus().isCreated.json()
+        point("CAJA1").expectStatus().isEqualTo(409)
+        assertEquals(0, client(UUID.randomUUID()).get().uri("/api/v1/collection-points").exchange().json().size())
+        val path = created["url"].stringValue().removePrefix("https://cobros.example.com")
+        val html = form(path)
+        assertTrue(html.contains("Caja &lt;1&gt;"))
+        val fields = mapOf("nonce" to nonce(html), "amount" to "12,50", "payerName" to "Ana", "payerEmail" to "ana@example.com", "concept" to "", "idType" to "CEDULA", "idNumber" to "")
+        scan(path, fields + ("amount" to "doce")).expectStatus().isBadRequest
+        scan(path, fields + ("idNumber" to "123")).expectStatus().isBadRequest
+        val page = scan(path, fields).expectStatus().isSeeOther.returnResult(Void::class.java).responseHeaders.location!!.toString()
+        assertEquals(page, scan(path, fields).expectStatus().isSeeOther.returnResult(Void::class.java).responseHeaders.location!!.toString())
+        val all = client().get().uri("/api/v1/obligations").exchange().json()
+        assertEquals(1, all.size())
+        assertEquals(1_250L, all[0]["amountCents"].longValue())
+        assertEquals("Consumo", all[0]["concept"].stringValue())
+        assertTrue(all[0]["reference"].stringValue().startsWith("CAJA1-"))
+        assertTrue(form(page).contains("12.50"))
+    }
+
+    @Test fun `a fixed amount cannot be changed by the payer and an inactive point is gone`() {
+        val created = point("fijo", 500).expectStatus().isCreated.json()
+        val path = created["url"].stringValue().removePrefix("https://cobros.example.com")
+        scan(path, mapOf("nonce" to nonce(form(path)), "amount" to "0.01", "payerName" to "Ana", "payerEmail" to "ana@example.com")).expectStatus().isSeeOther
+        assertEquals(500L, client().get().uri("/api/v1/obligations").exchange().json()[0]["amountCents"].longValue())
+        client().put().uri("/api/v1/collection-points/${created["id"].stringValue()}").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("""{"name":"Caja","concept":"Consumo","vatPercent":15,"active":false}""").exchange().expectStatus().isOk
+        http.get().uri(path).exchange().expectStatus().isNotFound
+    }
+
+    @Test fun `QR charges nobody paid are cancelled after a day`() {
+        val path = point("limpieza", 500).expectStatus().isCreated.json()["url"].stringValue().removePrefix("https://cobros.example.com")
+        fun create() = scan(path, mapOf("nonce" to nonce(form(path)), "payerName" to "Ana", "payerEmail" to "ana@example.com")).expectStatus().isSeeOther
+        create()
+        runBlocking { points.closeUnpaid() }
+        assertEquals(500L, balances()["PAYER_RECEIVABLE"])
+        sql("WITH u AS (UPDATE point_charge SET created_at = created_at - interval '25 hours' WHERE org_id = '$org' RETURNING 1) SELECT count(*) FROM u")
+        runBlocking { points.closeUnpaid() }
+        assertEquals("CANCELLED", client().get().uri("/api/v1/obligations").exchange().json()[0]["status"].stringValue())
+        assertEquals(0L, balances()["PAYER_RECEIVABLE"])
+    }
 
     // ---- deudas ----
     @Test fun `repeating a request returns the same debt and different data is refused`() {
