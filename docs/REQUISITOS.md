@@ -29,6 +29,12 @@ Actualizado el 24 de diciembre de 2026.
 | Corregir el nombre y el correo de un cobro | Hecho |
 | STUV PAY: pasarela para tiendas en línea | Hecho: API, enlace de pago, aviso firmado y regreso a la tienda. Solo tarjeta, por la cuenta de Nuvei de cada cliente |
 | STUV QR: fijo y dinámico | Hecho como QR que abre la página de pago. No es un QR interbancario |
+| STUV COLLECT | Hecho |
+| STUV SETTLEMENT | Hecha la conciliación con el abono de Nuvei |
+| STUV REMITTANCE | Solo tecnología, con operador simulado y apagado. Sin acuerdos no puede operar |
+| STUV DISBURSE | Órdenes de pago que la organización ejecuta en su banco. No mueve dinero ni se conecta a bancos |
+| STUV CONNECT | API, avisos firmados y carga masiva por CSV. Faltan conectores con bancos u otros proveedores, que necesitan su documentación y acuerdo |
+| Plataforma, socio, comercio, local y caja; marca blanca | Hecho en las páginas de pago. Sin comisiones de socio; la aplicación de escritorio no cambia de marca |
 
 ## Decisiones
 
