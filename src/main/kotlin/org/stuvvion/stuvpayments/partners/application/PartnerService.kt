@@ -5,6 +5,7 @@ import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
@@ -20,7 +21,7 @@ import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 
 data class PartnerBrand(val organizationId: UUID, val name: String, val color: String, val support: String, val hasLogo: Boolean)
-data class Link(val merchantId: UUID, val partnerId: UUID, val label: String, val linkedAt: Instant)
+data class Link(val merchantId: UUID, val partnerId: UUID, val label: String, val linkedAt: Instant, val commissionBps: Int = 0)
 
 interface PartnerRepository {
     suspend fun brand(partnerId: UUID): PartnerBrand?
@@ -35,11 +36,15 @@ interface PartnerRepository {
     /** false si el comercio ya tiene socio. */
     suspend fun link(link: Link): Boolean
     suspend fun unlink(merchantId: UUID, at: Instant)
+    suspend fun saveCommission(merchantId: UUID, bps: Int)
     suspend fun merchants(partnerId: UUID): List<Link>
 }
 
 /** Totales de un comercio. El socio no ve cobros ni datos de quienes pagan. */
-class MerchantTotals(val link: Link, val name: String, val paidCount: Long, val paidCents: Long, val pendingCount: Long, val pendingCents: Long)
+class MerchantTotals(val link: Link, val name: String, val paidCount: Long, val paidCents: Long, val pendingCount: Long, val pendingCents: Long) {
+    /** Redondeada al centavo. */
+    val commissionCents: Long get() = (paidCents * link.commissionBps + 5_000) / 10_000
+}
 
 /**
  * Nivel Plataforma → Socio → Comercio. Quién es socio lo decide quien opera la plataforma ([partners]);
@@ -110,14 +115,27 @@ class PartnerService(
         repo.unlink(merchantId, now())
     }
 
-    /** Pagado en los últimos 30 días y pendiente hoy, por comercio. */
-    suspend fun merchants(organizationId: UUID): List<MerchantTotals> {
+    suspend fun setCommission(organizationId: UUID, merchantId: UUID, bps: Int) {
+        partner(organizationId)
+        if (bps !in 0..MAX_COMMISSION_BPS) throw InvalidInputException("commission must be between 0 and 50 percent")
+        if (repo.linkOf(merchantId)?.partnerId != organizationId) throw NotFoundException("merchant")
+        repo.saveCommission(merchantId, bps)
+    }
+
+    /**
+     * Pagado y pendiente hoy, por comercio. Sin [month], lo pagado en los últimos 30 días; con [month], lo pagado ese mes desde que el comercio se unió,
+     * que es la base de la comisión.
+     */
+    suspend fun merchants(organizationId: UUID, month: YearMonth? = null): List<MerchantTotals> {
         partner(organizationId)
         val today = EcuadorTime.local(now()).toLocalDate()
         return repo.merchants(organizationId).map { link ->
-            val paid = receivables.search(link.merchantId, ReceivableFilter(status = "PAID", paidFrom = today.minusDays(29), paidTo = today), 1)
+            val joined = EcuadorTime.local(link.linkedAt).toLocalDate()
+            val from = month?.atDay(1)?.let { maxOf(it, joined) } ?: today.minusDays(29)
+            val to = month?.atEndOfMonth() ?: today
+            val paid = if (from > to) null else receivables.search(link.merchantId, ReceivableFilter(status = "PAID", paidFrom = from, paidTo = to), 1)
             val pending = receivables.search(link.merchantId, ReceivableFilter(status = "PENDING"), 1)
-            MerchantTotals(link, receivables.merchant(link.merchantId), paid.count, paid.totalCents, pending.count, pending.totalCents)
+            MerchantTotals(link, receivables.merchant(link.merchantId), paid?.count ?: 0, paid?.totalCents ?: 0, pending.count, pending.totalCents)
         }
     }
 
@@ -139,6 +157,7 @@ class PartnerService(
 
     companion object {
         val INVITE_LIFETIME: Duration = Duration.ofDays(7)
+        const val MAX_COMMISSION_BPS = 5_000
         const val MAX_LOGO = 100 * 1024
         private val COLOR = Regex("^#[0-9A-F]{6}$")
         private val PNG = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)

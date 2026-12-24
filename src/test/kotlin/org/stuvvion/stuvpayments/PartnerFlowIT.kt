@@ -63,6 +63,14 @@ class PartnerFlowIT {
         assertEquals(700L, row["pendingCents"].longValue())
         assertFalse("luz@example.com" in row.toString())
         client(merchant).get().uri("/api/v1/partner/merchants").exchange().expectStatus().isForbidden
+        val rate = "/api/v1/partner/merchants/$merchant/commission"
+        send(merchant, "PUT", rate, """{"bps":150}""").expectStatus().isForbidden
+        send(PARTNER, "PUT", rate, """{"bps":6000}""").expectStatus().isBadRequest
+        send(PARTNER, "PUT", rate, """{"bps":150}""").expectStatus().isNoContent
+        send(merchant, "POST", "/api/v1/obligations/${client(merchant).get().uri("/api/v1/obligations").exchange().json()[0]["id"].stringValue()}/payments", """{"channel":"CASH","amountCents":700}""").expectStatus().isCreated
+        assertEquals(11L, client(PARTNER).get().uri("/api/v1/partner/merchants").exchange().json()[0]["commissionCents"].longValue())
+        assertEquals(150, client(merchant).get().uri("/api/v1/partner").exchange().json()["commissionBps"].intValue())
+        client(PARTNER).get().uri("/api/v1/partner/merchants?month=ayer").exchange().expectStatus().isBadRequest
 
         client(merchant).delete().uri("/api/v1/partner-link").exchange().expectStatus().isNoContent
         assertFalse("Red &lt;Sur&gt;" in html(page))
