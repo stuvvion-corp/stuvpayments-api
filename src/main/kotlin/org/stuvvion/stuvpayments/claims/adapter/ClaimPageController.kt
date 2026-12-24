@@ -18,6 +18,7 @@ import org.stuvvion.stuvpayments.claims.domain.ClaimKind
 import org.stuvvion.stuvpayments.collections.api.PublicCharge
 import org.stuvvion.stuvpayments.shared.adapter.PublicPage
 import org.stuvvion.stuvpayments.shared.adapter.PublicPage.esc
+import org.stuvvion.stuvpayments.shared.application.Brands
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.EcuadorTime
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
@@ -25,7 +26,7 @@ import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 
 /** Reclamos de quien paga, sin cuenta: basta el enlace de su cobro. Quien lo tenga ve las respuestas, pero no el nombre ni el contacto de quien reclamó. */
 @RestController
-class ClaimPageController(private val claims: ClaimService) {
+class ClaimPageController(private val claims: ClaimService, private val brands: Brands) {
     @GetMapping("/p/{token}/reclamo")
     suspend fun page(@PathVariable token: String): ResponseEntity<String> = try {
         val charge = claims.publicCharge(token)
@@ -60,7 +61,7 @@ class ClaimPageController(private val claims: ClaimService) {
         else -> "Elige un motivo."
     }
 
-    private fun render(token: String, charge: PublicCharge, all: List<Claim>, done: Claim?, error: String?, form: MultiValueMap<String, String>?): String {
+    private suspend fun render(token: String, charge: PublicCharge, all: List<Claim>, done: Claim?, error: String?, form: MultiValueMap<String, String>?): String {
         fun old(name: String) = form?.getFirst(name).orEmpty().esc()
         val today = claims.today()
         val receipt = done?.let { """<p class="state" role="status">Recibimos tu reclamo. Tu número es ${it.label}.</p><p>Te responderemos hasta el ${it.dueOn.format(DATE)}. Guarda esta página: aquí verás la respuesta.</p>""" }.orEmpty()
@@ -77,7 +78,7 @@ class ClaimPageController(private val claims: ClaimService) {
             <label>Tu nombre<input name="claimant" minlength="3" maxlength="100" autocomplete="name" value="${old("claimant")}" required></label>
             <label>Correo o teléfono para responderte<input name="contact" minlength="7" maxlength="250" value="${old("contact")}" required></label>
             <p class="note">No escribas números de tarjeta ni contraseñas. ${charge.merchant.esc()} usará estos datos solo para atender tu reclamo.</p><button>Enviar reclamo</button></form>"""
-        return PublicPage.layout("Reclamo a ${charge.merchant}", """<p class="merchant">${charge.merchant.esc()}</p><h1>Reclamos</h1><p>${charge.concept.esc()} · ${charge.reference.esc()}</p>$receipt$fields$list<p><a href="/p/${token.esc()}">Volver al cobro</a></p>${PublicPage.privacy(charge.privacyUrl)}""")
+        return PublicPage.layout("Reclamo a ${charge.merchant}", """<p class="merchant">${charge.merchant.esc()}</p><h1>Reclamos</h1><p>${charge.concept.esc()} · ${charge.reference.esc()}</p>$receipt$fields$list<p><a href="/p/${token.esc()}">Volver al cobro</a></p>${PublicPage.privacy(charge.privacyUrl)}""", brands.of(charge.organizationId))
     }
 
     private companion object { val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy") }

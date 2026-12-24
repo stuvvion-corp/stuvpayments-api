@@ -18,6 +18,7 @@ import org.stuvvion.stuvpayments.points.application.PointView
 import org.stuvvion.stuvpayments.points.application.ScanInput
 import org.stuvvion.stuvpayments.shared.adapter.PublicPage
 import org.stuvvion.stuvpayments.shared.adapter.PublicPage.esc
+import org.stuvvion.stuvpayments.shared.application.Brands
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 import org.stuvvion.stuvpayments.shared.domain.Money
@@ -25,7 +26,7 @@ import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 
 /** Lo que abre el QR de un punto de cobro. Crea el cobro y manda a su página de pago, donde se ve el valor antes de pagar. */
 @RestController
-class ScanPageController(private val points: PointService) {
+class ScanPageController(private val points: PointService, private val brands: Brands) {
     @GetMapping("/q/{token}")
     suspend fun page(@PathVariable token: String): ResponseEntity<String> = try {
         PublicPage.html(HttpStatus.OK, render(points.view(token), null, null))
@@ -64,7 +65,7 @@ class ScanPageController(private val points: PointService) {
         else -> "Revisa los datos y vuelve a enviar."
     }
 
-    private fun render(v: PointView, warning: String?, form: MultiValueMap<String, String>?): String {
+    private suspend fun render(v: PointView, warning: String?, form: MultiValueMap<String, String>?): String {
         val p = v.point
         fun old(name: String) = form?.getFirst(name).orEmpty().esc()
         val place = listOf(p.name, p.branch, p.register).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -81,7 +82,7 @@ class ScanPageController(private val points: PointService) {
             <label>Tipo de identificación${if (v.requiresBuyer) "" else " (opcional, para la factura)"}<select name="idType">$types</select></label>
             <label>Número de identificación<input name="idNumber" maxlength="20" value="${old("idNumber")}"$required></label>
             <p class="note">${v.merchant.esc()} usará estos datos para cobrarte y emitir tu comprobante. En el siguiente paso verás el valor antes de pagar.</p><button>Continuar</button></form>"""
-        return PublicPage.layout("Pago a ${v.merchant}", """<p class="merchant">${v.merchant.esc()}</p><p class="note">${place.esc()}</p>${amount ?: "<h1>Pagar</h1>"}$body${PublicPage.privacy(v.privacyUrl)}""")
+        return PublicPage.layout("Pago a ${v.merchant}", """<p class="merchant">${v.merchant.esc()}</p><p class="note">${place.esc()}</p>${amount ?: "<h1>Pagar</h1>"}$body${PublicPage.privacy(v.privacyUrl)}""", brands.of(p.organizationId))
     }
 
     private companion object { val AMOUNT = Regex("^\\d{1,7}([.,]\\d{1,2})?$") }

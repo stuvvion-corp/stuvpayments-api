@@ -14,6 +14,7 @@ import org.stuvvion.stuvpayments.collections.domain.ObligationStatus
 import org.stuvvion.stuvpayments.collections.domain.Payment
 import org.stuvvion.stuvpayments.shared.adapter.PublicPage
 import org.stuvvion.stuvpayments.shared.adapter.PublicPage.esc
+import org.stuvvion.stuvpayments.shared.application.Brands
 import org.stuvvion.stuvpayments.shared.domain.EcuadorTime
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
 import org.stuvvion.stuvpayments.shared.domain.Money
@@ -25,7 +26,7 @@ import org.stuvvion.stuvpayments.shared.domain.ProviderException
  * Volver de Nuvei a esta página no confirma nada: el estado cambia solo con el aviso firmado.
  */
 @RestController
-class PayerPageController(private val links: PaymentLinkService) {
+class PayerPageController(private val links: PaymentLinkService, private val brands: Brands) {
 
     @GetMapping("/p/{token}")
     suspend fun page(@PathVariable token: String): ResponseEntity<String> = try {
@@ -45,7 +46,7 @@ class PayerPageController(private val links: PaymentLinkService) {
         PublicPage.html(HttpStatus.BAD_GATEWAY, render(token, links.view(token), "La pasarela de pago no responde. No se ha cobrado nada; inténtalo de nuevo en unos minutos."))
     }
 
-    private fun render(token: String, v: PayerView, warning: String?): String {
+    private suspend fun render(token: String, v: PayerView, warning: String?): String {
         val o = v.obligation
         val state = when (o.status) {
             ObligationStatus.PENDING -> """<form method="post"><button>Pagar con tarjeta</button></form>
@@ -57,7 +58,7 @@ class PayerPageController(private val links: PaymentLinkService) {
         val due = o.dueDate?.let { "<dt>Vence</dt><dd>${it.format(DATE)}</dd>" }.orEmpty()
         return PublicPage.layout("Pago a ${v.merchant}", """<p class="merchant">${v.merchant.esc()}</p><h1>US$ ${Money.decimal(o.amountCents).toPlainString()}</h1>
             <dl><dt>Concepto</dt><dd>${o.concept.esc()}</dd><dt>Referencia</dt><dd>${o.reference.esc()}</dd>$due</dl>
-            ${warning?.let { """<p class="warning" role="alert">${it.esc()}</p>""" }.orEmpty()}$state${o.returnUrl?.let { """<p><a href="${it.esc()}" rel="noreferrer">Volver a ${v.merchant.esc()}</a></p>""" }.orEmpty()}<p class="note"><a href="/p/${token.esc()}/reclamo">¿Algún problema? Presenta un reclamo</a></p>${PublicPage.privacy(v.privacyUrl)}""")
+            ${warning?.let { """<p class="warning" role="alert">${it.esc()}</p>""" }.orEmpty()}$state${o.returnUrl?.let { """<p><a href="${it.esc()}" rel="noreferrer">Volver a ${v.merchant.esc()}</a></p>""" }.orEmpty()}<p class="note"><a href="/p/${token.esc()}/reclamo">¿Algún problema? Presenta un reclamo</a></p>${PublicPage.privacy(v.privacyUrl)}""", brands.of(v.obligation.organizationId))
     }
 
     /** Datos para que quien pagó guarde o imprima su comprobante desde el navegador. */

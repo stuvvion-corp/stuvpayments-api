@@ -82,6 +82,7 @@ class SecurityConfig {
                 it.pathMatchers("/actuator/health", "/actuator/health/**").permitAll()
                     .pathMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
                     .pathMatchers("/q/*").permitAll() // QR de un punto de cobro
+                    .pathMatchers(HttpMethod.GET, "/brand/*").permitAll() // logotipo de un socio
                     .pathMatchers("/p/*", "/p/*/reclamo").permitAll() // página de pago y sus reclamos: el token de la dirección no se puede adivinar
                     .pathMatchers(HttpMethod.POST, "/webhooks/nuvei/*").permitAll() // la autenticidad la da la firma del aviso
                     .anyExchange().denyAll()

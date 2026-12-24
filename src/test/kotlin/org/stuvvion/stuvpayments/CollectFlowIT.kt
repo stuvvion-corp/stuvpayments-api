@@ -1,6 +1,7 @@
 package org.stuvvion.stuvpayments
 
 import kotlinx.coroutines.runBlocking
+import java.time.Duration
 import java.net.URLEncoder
 import java.sql.DriverManager
 import java.util.UUID
@@ -45,7 +46,8 @@ class CollectFlowIT {
     private lateinit var accountId: String
 
     @BeforeEach fun setUp() {
-        http = WebTestClient.bindToApplicationContext(context).apply(SecurityMockServerConfigurers.springSecurity()).build()
+        // La liquidación de mil líneas pasa de los 5 segundos por defecto con la máquina ocupada.
+        http = WebTestClient.bindToApplicationContext(context).apply(SecurityMockServerConfigurers.springSecurity()).configureClient().responseTimeout(Duration.ofSeconds(30)).build()
         nuveiStatus = 200
         refundReply = 200 to """{"status":"success","detail":"Completed"}"""
         accountId = connect(org)

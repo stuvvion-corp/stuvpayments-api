@@ -26,6 +26,8 @@ import org.stuvvion.stuvpayments.ai.adapter.ManagementAiPlan
 import org.stuvvion.stuvpayments.ai.adapter.UsageScheduler
 import org.stuvvion.stuvpayments.ai.application.TokenService
 import org.stuvvion.stuvpayments.shared.adapter.ManagementTokens
+import org.stuvvion.stuvpayments.partners.adapter.R2dbcPartnerRepository
+import org.stuvvion.stuvpayments.partners.application.PartnerService
 import org.stuvvion.stuvpayments.points.adapter.PointScheduler
 import org.stuvvion.stuvpayments.points.adapter.R2dbcPointRepository
 import org.stuvvion.stuvpayments.points.application.PointService
@@ -141,6 +143,10 @@ class WiringConfig {
         require(provider.isEmpty() || provider == "simulator") { "REMITTANCE_PROVIDER must be empty or simulator" }
         return RemittanceService(R2dbcRemittanceRepository(db, cipher), if (provider.isEmpty()) null else SimulatedRemittanceProvider(clock), tx, clock)
     }
+
+    /** Quién es socio lo decide quien opera la plataforma: identificadores de organización separados por comas. */
+    @Bean fun partnerService(db: DatabaseClient, receivables: ReceivablesFacade, tx: TransactionRunner, clock: Clock, @Value("\${stuvpayments.partners.org-ids}") ids: String) =
+        PartnerService(R2dbcPartnerRepository(db), receivables, tx, clock, ids.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map(UUID::fromString).toSet())
 
     @Bean fun receivablesFacade(db: DatabaseClient, obligations: ObligationService, links: PaymentLinkService, accounts: NuveiAccountService) =
         ReceivablesFacade(R2dbcCollectionRepository(db), obligations, links, accounts)

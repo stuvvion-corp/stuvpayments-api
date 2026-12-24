@@ -21,6 +21,7 @@ API y página de pago de STUVVION PAYMENTS: Spring Boot, Kotlin, WebFlux y Postg
 | `availability` | Disponibilidad del servicio por mes. Común |
 | `points` | STUV QR: puntos de cobro con QR fijo por local o caja |
 | `remittance` | STUV REMITTANCE: solo tecnología, con un operador simulado |
+| `partners` | Socios y marca blanca |
 | `collections` | STUV COLLECT: deudas, página de pago, avisos, reembolsos, pagos en caja, cierre diario y reportes |
 
 ## STUV COLLECT
@@ -48,6 +49,10 @@ Cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nu
 Cotización, beneficiarios (documento y cuenta cifrados), envío y recepción, estados y trazabilidad, detrás de la interfaz `RemittanceProvider`. **STUVVION no recibe, guarda ni mueve dinero** y no existe ningún acuerdo con un operador. Con `REMITTANCE_PROVIDER=simulator` funciona una simulación sin tarifas ni tasas; vacío (por defecto) está apagado y así debe quedar en producción.
 
 Antes de conectar un operador real faltan: su contrato, confirmar con un abogado qué autorización se necesita, los controles de prevención de lavado de activos que exija, y la eliminación de datos de beneficiarios a pedido.
+
+## Socios y marca blanca
+
+Niveles: plataforma → socio → comercio → local y caja (los dos últimos, en los puntos de QR). Quien opera la plataforma decide qué organizaciones son socias con `PARTNER_ORG_IDS`. El socio guarda su nombre, color, contacto y logotipo (PNG de hasta 100 KB) y genera un código de un solo uso, válido 7 días; el propietario de un comercio lo escribe para unirse y puede salir cuando quiera. Desde entonces sus páginas de pago, reclamos y QR llevan la marca del socio. El socio ve totales por comercio (pagado en 30 días y pendiente), nunca cobros ni datos de quienes pagan. No hay comisiones ni tarifas de socio.
 
 ## API
 
@@ -91,6 +96,8 @@ JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#cone
 | `GET /api/v1/ledger/balances` | Totales por cuenta contable |
 | `GET, POST /api/v1/collection-points`, `PUT …/{id}` | Puntos de cobro con QR fijo |
 | `GET /api/v1/remittances/status`, `…/beneficiaries`, `POST …/quotes`, `GET, POST /api/v1/remittances`, `POST …/{id}/refresh`, `…/cancel` | Remesas (propietario) |
+| `GET /api/v1/partner`, `PUT …/brand`, `PUT, DELETE …/logo`, `POST …/invites`, `GET …/merchants`, `DELETE …/merchants/{id}` | Socio (propietario) |
+| `POST, DELETE /api/v1/partner-link` | Unirse a un socio o salir (propietario del comercio) |
 
 Fuera de su horario, un operador recibe 403 con el código `outside_schedule`.
 
