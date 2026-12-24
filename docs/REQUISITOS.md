@@ -34,7 +34,7 @@ Actualizado el 24 de diciembre de 2026.
 | STUV REMITTANCE | Solo tecnología, con operador simulado y apagado. Sin acuerdos no puede operar |
 | STUV DISBURSE | Órdenes de pago que la organización ejecuta en su banco. No mueve dinero ni se conecta a bancos |
 | STUV CONNECT | API, avisos firmados y carga masiva por CSV. Faltan conectores con bancos u otros proveedores, que necesitan su documentación y acuerdo |
-| Plataforma, socio, comercio, local y caja; marca blanca | Hecho en las páginas de pago. Sin comisiones de socio; la aplicación de escritorio no cambia de marca |
+| Plataforma, socio, comercio, local y caja; marca blanca | Hecho en las páginas de pago y en la aplicación (color, nombre y logotipo del socio). La comisión del socio se calcula por mes; no se cobra ni se descuenta |
 
 ## Decisiones
 

@@ -54,8 +54,12 @@ class R2dbcPartnerRepository(private val db: DatabaseClient) : PartnerRepository
         db.sql("UPDATE partner_merchant SET ended_at = :at WHERE merchant_org = :org AND ended_at IS NULL").bind("at", at.utc()).bind("org", merchantId).fetch().awaitRowsUpdated()
     }
 
+    override suspend fun saveCommission(merchantId: UUID, bps: Int) {
+        db.sql("UPDATE partner_merchant SET commission_bps = :bps WHERE merchant_org = :org AND ended_at IS NULL").bind("bps", bps).bind("org", merchantId).fetch().awaitRowsUpdated()
+    }
+
     override suspend fun merchants(partnerId: UUID): List<Link> =
         db.sql("SELECT * FROM partner_merchant WHERE partner_org = :org AND ended_at IS NULL ORDER BY label").bind("org", partnerId).map { r, _ -> r.link() }.flow().toList()
 
-    private fun Readable.link() = Link(uuid("merchant_org"), uuid("partner_org"), text("label"), instant("linked_at"))
+    private fun Readable.link() = Link(uuid("merchant_org"), uuid("partner_org"), text("label"), instant("linked_at"), get("commission_bps", Int::class.javaObjectType)!!)
 }
