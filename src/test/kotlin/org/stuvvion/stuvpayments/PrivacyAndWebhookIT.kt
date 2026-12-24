@@ -88,7 +88,7 @@ class PrivacyAndWebhookIT {
         val other = UUID.randomUUID(); charge(other)
         val pending = charge(); val cancelled = charge().also { post("/api/v1/obligations/$it/cancel").expectStatus().isOk }; val paid = charge().also { pay(it) }
         val until = LocalDate.now(ZoneId.of("America/Guayaquil")).plusYears(7)
-        val expected = """{"erased":1,"retained":1,"pending":1,"retainedUntil":"$until"}"""
+        val expected = """{"erased":1,"retained":1,"pending":1,"retainedUntil":"$until","otherErased":0,"otherRetained":0}"""
         post("/api/v1/personal-data/erasures", """{"identifier":"luz@example.com"}""", role = "MEMBER").expectStatus().isForbidden
         assertEquals(JSON.readTree(expected), post("/api/v1/personal-data/preview", """{"identifier":"$CEDULA"}""").expectStatus().isOk.json())
         assertEquals("Luz Paz", detail(cancelled)["payerName"].stringValue())

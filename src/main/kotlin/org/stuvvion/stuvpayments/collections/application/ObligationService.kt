@@ -25,6 +25,7 @@ import org.stuvvion.stuvpayments.ledger.api.LedgerApi
 import org.stuvvion.stuvpayments.ledger.api.Posting
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
 import org.stuvvion.stuvpayments.shared.domain.ConflictException
+import org.stuvvion.stuvpayments.shared.domain.CsvTable
 import org.stuvvion.stuvpayments.shared.domain.InvalidInputException
 import org.stuvvion.stuvpayments.shared.domain.Money
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
@@ -33,6 +34,10 @@ data class NewObligation(
     val reference: String, val payerName: String, val payerEmail: String, val concept: String, val amountCents: Long, val vatPercent: BigDecimal, val dueDate: LocalDate?,
     val buyer: Buyer? = null, val returnUrl: String? = null,
 )
+
+/** [accepted] incluye las líneas que ya se habían cargado antes. */
+class ImportResult(val accepted: Int, val failed: List<ImportFailure>)
+class ImportFailure(val line: Int, val reason: String)
 
 class ObligationDetail(val obligation: Obligation, val payments: List<Payment>)
 
@@ -109,6 +114,32 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
         repo.setBuyer(id, BuyerRules.validated(buyer), now())
     }
 
+    /**
+     * Carga masiva desde otro sistema (colegio, proveedor de internet, gimnasio). Columnas: referencia, nombre, correo, concepto, valor, iva y, si se quiere, vence.
+     * Un error de formato rechaza el archivo; un cobro que no se puede crear se informa por línea. Volver a subir el mismo archivo no duplica nada.
+     */
+    suspend fun importCsv(organizationId: UUID, csv: String): ImportResult {
+        val (separator, rows) = CsvTable.parse(csv, listOf("referencia", "nombre", "correo", "concepto", "valor", "iva"), listOf("vence"), MAX_IMPORT)
+        val charges = rows.map { row ->
+            fun bad(what: String): Nothing = throw InvalidInputException("line ${row.line}: $what")
+            val cents = CsvTable.cents(row["valor"], separator) ?: bad("invalid valor")
+            val vat = row["iva"].replace(',', '.').toBigDecimalOrNull() ?: bad("invalid iva")
+            val due = row["vence"].ifEmpty { null }?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: bad("vence must be AAAA-MM-DD") }
+            row.line to NewObligation(row["referencia"], row["nombre"], row["correo"], row["concepto"], cents, vat, due)
+        }
+        var accepted = 0
+        val failed = mutableListOf<ImportFailure>()
+        for ((line, charge) in charges) try {
+            create(organizationId, "import-" + sha256(charge.reference.trim()), charge)
+            accepted++
+        } catch (e: InvalidInputException) {
+            failed += ImportFailure(line, e.message.orEmpty())
+        } catch (e: ConflictException) {
+            failed += ImportFailure(line, "reference already exists with different data")
+        }
+        return ImportResult(accepted, failed)
+    }
+
     /** Corrige a quién se cobra (derecho de rectificación). Las facturas ya emitidas no cambian; los correos pendientes salen a la dirección nueva. */
     suspend fun correctPayer(organizationId: UUID, id: UUID, name: String, email: String): Obligation = tx.inTransaction {
         repo.obligation(organizationId, id) ?: throw NotFoundException("obligation")
@@ -176,6 +207,8 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
         return t
     }
 
+    private fun sha256(v: String): String = MessageDigest.getInstance("SHA-256").digest(v.toByteArray()).joinToString("") { "%02x".format(it) }
+
     private fun hash(i: NewObligation): String = MessageDigest.getInstance("SHA-256")
         .digest(listOf(i.reference, i.payerName, i.payerEmail, i.concept, i.amountCents, i.vatPercent, i.dueDate).plus(i.buyer?.let { listOf(it.idType, it.idNumber, it.name, it.address) }.orEmpty()).plus(listOfNotNull(i.returnUrl)).joinToString("\u0000").toByteArray())
         .joinToString("") { "%02x".format(it) }
@@ -183,5 +216,6 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     private companion object {
         val EMAIL = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
         const val MAX_CENTS = 100_000_000L // USD 1.000.000
+        const val MAX_IMPORT = 500
     }
 }

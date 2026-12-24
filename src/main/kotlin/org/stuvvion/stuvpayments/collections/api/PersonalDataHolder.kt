@@ -2,6 +2,9 @@ package org.stuvvion.stuvpayments.collections.api
 
 import java.util.UUID
 
+/** Registros de un módulo que no cuelgan de un cobro: cuántos se eliminan y cuántos deben conservarse todavía. */
+data class OwnRecords(val erased: Int = 0, val retained: Int = 0)
+
 /** Módulo que guarda copias de datos de quien paga. Se llama dentro de la transacción que los elimina del cobro. */
 interface PersonalDataHolder {
     /** [complete] false: solo los datos de contacto, porque el resto debe conservarse. */
@@ -10,4 +13,6 @@ interface PersonalDataHolder {
     suspend fun unresolved(obligationId: UUID): Boolean = false
     /** Cobros en los que este módulo guarda [identifier] y que por el cobro mismo no se encontrarían. */
     suspend fun holding(organizationId: UUID, identifier: String): List<UUID> = emptyList()
+    /** Datos de [identifier] que no son de un cobro. Con [execute] false solo los cuenta. */
+    suspend fun eraseOwn(organizationId: UUID, identifier: String, execute: Boolean): OwnRecords = OwnRecords()
 }

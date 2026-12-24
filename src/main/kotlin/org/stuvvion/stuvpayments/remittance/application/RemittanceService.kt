@@ -3,6 +3,8 @@ package org.stuvvion.stuvpayments.remittance.application
 import java.time.Clock
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import org.stuvvion.stuvpayments.collections.api.OwnRecords
+import org.stuvvion.stuvpayments.collections.api.PersonalDataHolder
 import org.stuvvion.stuvpayments.remittance.domain.Beneficiary
 import org.stuvvion.stuvpayments.remittance.domain.Direction
 import org.stuvvion.stuvpayments.remittance.domain.PayoutMethod
@@ -18,7 +20,7 @@ import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 class TransferView(val transfer: Transfer, val quote: Quote, val beneficiary: Beneficiary, val events: List<TransferEvent>)
 
 /** Cotiza, envía y sigue remesas a través de un [RemittanceProvider]. No toca la contabilidad: el dinero nunca pasa por STUVVION. */
-class RemittanceService(private val repo: RemittanceRepository, private val provider: RemittanceProvider?, private val tx: TransactionRunner, private val clock: Clock) {
+class RemittanceService(private val repo: RemittanceRepository, private val provider: RemittanceProvider?, private val tx: TransactionRunner, private val clock: Clock) : PersonalDataHolder {
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
     val providerName: String? get() = provider?.name
@@ -92,6 +94,15 @@ class RemittanceService(private val repo: RemittanceRepository, private val prov
     suspend fun list(organizationId: UUID, limit: Int): List<TransferView> = repo.transfers(organizationId, limit.coerceIn(1, 200)).map { view(it) }
 
     suspend fun detail(organizationId: UUID, id: UUID): TransferView = view(repo.transfer(organizationId, id) ?: throw NotFoundException("transfer"))
+
+    override suspend fun erase(obligationId: UUID, complete: Boolean) = Unit
+
+    /** Un beneficiario con una remesa en curso se conserva hasta que termine. */
+    override suspend fun eraseOwn(organizationId: UUID, identifier: String, execute: Boolean): OwnRecords {
+        val (open, closed) = repo.beneficiaries(organizationId).filter { it.document.equals(identifier, ignoreCase = true) }.partition { repo.hasOpenTransfer(it.id) }
+        if (execute) closed.forEach { repo.eraseBeneficiary(organizationId, it.id) }
+        return OwnRecords(closed.size, open.size)
+    }
 
     private suspend fun move(t: Transfer, to: TransferStatus, reference: String) {
         tx.inTransaction { repo.move(t.id, t.status, to, reference, now()) }
