@@ -29,6 +29,9 @@ import org.stuvvion.stuvpayments.shared.adapter.ManagementTokens
 import org.stuvvion.stuvpayments.points.adapter.PointScheduler
 import org.stuvvion.stuvpayments.points.adapter.R2dbcPointRepository
 import org.stuvvion.stuvpayments.points.application.PointService
+import org.stuvvion.stuvpayments.remittance.adapter.R2dbcRemittanceRepository
+import org.stuvvion.stuvpayments.remittance.adapter.SimulatedRemittanceProvider
+import org.stuvvion.stuvpayments.remittance.application.RemittanceService
 import org.stuvvion.stuvpayments.audit.adapter.AlertScheduler
 import org.stuvvion.stuvpayments.audit.adapter.AuditFilter
 import org.stuvvion.stuvpayments.audit.adapter.R2dbcAlertRepository
@@ -132,6 +135,12 @@ class WiringConfig {
         PointService(R2dbcPointRepository(db), obligations, accounts, clock, publicUrl)
 
     @Bean fun pointScheduler(points: PointService) = PointScheduler(points)
+
+    /** Solo existe el operador simulado; vacío (por defecto) deja las remesas apagadas. */
+    @Bean fun remittanceService(db: DatabaseClient, cipher: SecretCipher, tx: TransactionRunner, clock: Clock, @Value("\${stuvpayments.remittance.provider}") provider: String): RemittanceService {
+        require(provider.isEmpty() || provider == "simulator") { "REMITTANCE_PROVIDER must be empty or simulator" }
+        return RemittanceService(R2dbcRemittanceRepository(db, cipher), if (provider.isEmpty()) null else SimulatedRemittanceProvider(clock), tx, clock)
+    }
 
     @Bean fun receivablesFacade(db: DatabaseClient, obligations: ObligationService, links: PaymentLinkService, accounts: NuveiAccountService) =
         ReceivablesFacade(R2dbcCollectionRepository(db), obligations, links, accounts)
