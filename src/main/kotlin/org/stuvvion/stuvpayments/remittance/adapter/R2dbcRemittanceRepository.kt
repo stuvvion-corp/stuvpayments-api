@@ -37,6 +37,15 @@ class R2dbcRemittanceRepository(private val db: DatabaseClient, private val ciph
     override suspend fun beneficiary(organizationId: UUID, id: UUID): Beneficiary? =
         db.sql("SELECT * FROM remittance_beneficiary WHERE org_id = :org AND id = :id").bind("org", organizationId).bind("id", id).map { r, _ -> r.beneficiary() }.awaitOneOrNull()
 
+    override suspend fun hasOpenTransfer(beneficiaryId: UUID): Boolean =
+        db.sql("SELECT 1 FROM remittance_transfer t JOIN remittance_quote q ON q.id = t.quote_id WHERE q.beneficiary_id = :id AND t.status IN ('CREATED','SENT','IN_TRANSIT') LIMIT 1")
+            .bind("id", beneficiaryId).map { _, _ -> true }.awaitOneOrNull() == true
+
+    override suspend fun eraseBeneficiary(organizationId: UUID, id: UUID) {
+        db.sql("UPDATE remittance_beneficiary SET name = 'Datos eliminados', document = :empty, account = NULL WHERE org_id = :org AND id = :id")
+            .bind("empty", cipher.encrypt("", context(organizationId, id))).bind("org", organizationId).bind("id", id).fetch().awaitRowsUpdated()
+    }
+
     override suspend fun insertQuote(quote: Quote) {
         db.sql(
             """INSERT INTO remittance_quote (id, org_id, beneficiary_id, direction, amount_cents, fee_cents, currency, rate, receive_amount, provider, expires_at, created_at)

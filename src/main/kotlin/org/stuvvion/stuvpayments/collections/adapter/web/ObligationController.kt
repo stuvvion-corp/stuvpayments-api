@@ -91,6 +91,10 @@ class ObligationController(private val obligations: ObligationService, private v
     suspend fun create(auth: Authentication, @RequestHeader("Idempotency-Key") key: String, @RequestBody b: ObligationRequest): ObligationResponse =
         obligations.create(auth.organizationId(), key, NewObligation(b.reference, b.payerName, b.payerEmail, b.concept, b.amountCents, b.vatPercent, b.dueDate, b.buyer, b.returnUrl)).view()
 
+    /** Carga masiva desde un archivo CSV. */
+    @PostMapping("/obligations/import", consumes = ["text/csv"])
+    suspend fun import(auth: Authentication, @RequestBody csv: String) = obligations.importCsv(auth.organizationId(), csv)
+
     /** De la más reciente a la más antigua. [before]: id de la última fila recibida. Con [reference] busca solo esa. */
     @GetMapping("/obligations")
     suspend fun list(

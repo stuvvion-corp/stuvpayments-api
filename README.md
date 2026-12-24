@@ -22,6 +22,7 @@ API y página de pago de STUVVION PAYMENTS: Spring Boot, Kotlin, WebFlux y Postg
 | `points` | STUV QR: puntos de cobro con QR fijo por local o caja |
 | `remittance` | STUV REMITTANCE: solo tecnología, con un operador simulado |
 | `partners` | Socios y marca blanca |
+| `disbursements` | STUV DISBURSE: órdenes de pago que se ejecutan en el banco de la organización |
 | `collections` | STUV COLLECT: deudas, página de pago, avisos, reembolsos, pagos en caja, cierre diario y reportes |
 
 ## STUV COLLECT
@@ -53,6 +54,14 @@ Antes de conectar un operador real faltan: su contrato, confirmar con un abogado
 ## Socios y marca blanca
 
 Niveles: plataforma → socio → comercio → local y caja (los dos últimos, en los puntos de QR). Quien opera la plataforma decide qué organizaciones son socias con `PARTNER_ORG_IDS`. El socio guarda su nombre, color, contacto y logotipo (PNG de hasta 100 KB) y genera un código de un solo uso, válido 7 días; el propietario de un comercio lo escribe para unirse y puede salir cuando quiera. Desde entonces sus páginas de pago, reclamos y QR llevan la marca del socio. El socio ve totales por comercio (pagado en 30 días y pendiente), nunca cobros ni datos de quienes pagan. No hay comisiones ni tarifas de socio.
+
+## STUV DISBURSE
+
+Órdenes de pago a proveedores o personal: se suben en CSV (`nombre,documento,banco,tipo,cuenta,valor,concepto`; admite `;`), el propietario las aprueba, descarga el archivo, paga en su banco y anota el comprobante o los rechazos. **STUVVION no mueve dinero** ni se conecta a ningún banco, y el archivo descargado no sigue el formato de un banco en particular.
+
+## STUV CONNECT
+
+Otro sistema se conecta por la API y los avisos firmados (ver [Conectar otro sistema](#conectar-otro-sistema)) o sube un CSV de cobros a `POST /api/v1/obligations/import` (`referencia,nombre,correo,concepto,valor,iva`, `vence` opcional; hasta 500 líneas). Conectores con bancos u otros proveedores necesitan su documentación y su acuerdo.
 
 ## API
 
@@ -98,6 +107,8 @@ JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#cone
 | `GET /api/v1/remittances/status`, `…/beneficiaries`, `POST …/quotes`, `GET, POST /api/v1/remittances`, `POST …/{id}/refresh`, `…/cancel` | Remesas (propietario) |
 | `GET /api/v1/partner`, `PUT …/brand`, `PUT, DELETE …/logo`, `POST …/invites`, `GET …/merchants`, `DELETE …/merchants/{id}` | Socio (propietario) |
 | `POST, DELETE /api/v1/partner-link` | Unirse a un socio o salir (propietario del comercio) |
+| `POST /api/v1/obligations/import` | Carga masiva de cobros desde CSV |
+| `GET, POST /api/v1/disbursements`, `GET …/{id}`, `POST …/approve`, `…/export`, `…/paid`, `…/items/{line}/reject`, `…/cancel` | Órdenes de pago |
 
 Fuera de su horario, un operador recibe 403 con el código `outside_schedule`.
 

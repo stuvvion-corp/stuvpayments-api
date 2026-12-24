@@ -34,6 +34,9 @@ interface RemittanceRepository {
     suspend fun beneficiaries(organizationId: UUID): List<Beneficiary>
     suspend fun beneficiary(organizationId: UUID, id: UUID): Beneficiary?
     suspend fun insertQuote(quote: Quote)
+    /** true si tiene una remesa que todavía no termina. */
+    suspend fun hasOpenTransfer(beneficiaryId: UUID): Boolean
+    suspend fun eraseBeneficiary(organizationId: UUID, id: UUID)
     suspend fun quote(organizationId: UUID, id: UUID): Quote?
     /** false si esa cotización ya se usó. */
     suspend fun insertTransfer(transfer: Transfer): Boolean

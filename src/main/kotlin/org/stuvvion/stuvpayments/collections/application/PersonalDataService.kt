@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import org.stuvvion.stuvpayments.collections.api.OwnRecords
 import org.stuvvion.stuvpayments.collections.api.PersonalDataHolder
 import org.stuvvion.stuvpayments.shared.application.TransactionRunner
 import org.stuvvion.stuvpayments.shared.domain.EcuadorTime
@@ -23,7 +24,7 @@ interface PersonalDataRepository {
 }
 
 /** [erased]: se eliminan ya. [retained]: tuvieron pagos y se conservan hasta [retainedUntil], sin el correo. [pending]: todavía se deben o tienen algo sin resolver, como un reclamo, y no se tocan. */
-data class ErasureSummary(val erased: Int, val retained: Int, val pending: Int, val retainedUntil: LocalDate?)
+data class ErasureSummary(val erased: Int, val retained: Int, val pending: Int, val retainedUntil: LocalDate?, val otherErased: Int = 0, val otherRetained: Int = 0)
 
 /**
  * Derecho de eliminación (Ley Orgánica de Protección de Datos Personales, art. 15). Lo que respalda un pago se conserva siete años (art. 41 del Reglamento de
@@ -33,7 +34,8 @@ class PersonalDataService(private val repo: PersonalDataRepository, private val 
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
     /** Lo que haría [erase], sin hacerlo. */
-    suspend fun preview(organizationId: UUID, identifier: String): ErasureSummary = summary(find(organizationId, clean(identifier)))
+    suspend fun preview(organizationId: UUID, identifier: String): ErasureSummary =
+        clean(identifier).let { summary(find(organizationId, it)).plus(own(organizationId, it, false)) }
 
     suspend fun erase(organizationId: UUID, identifier: String): ErasureSummary {
         val id = clean(identifier)
@@ -44,7 +46,7 @@ class PersonalDataService(private val repo: PersonalDataRepository, private val 
                 keep(r) -> { repo.eraseContact(r.obligationId, r.lastMovement!!.plusYears(RETENTION_YEARS)); holders.forEach { it.erase(r.obligationId, false) } }
                 else -> eraseAll(r.obligationId)
             }
-            summary(records)
+            summary(records).plus(own(organizationId, id, true))
         }
     }
 
@@ -56,6 +58,9 @@ class PersonalDataService(private val repo: PersonalDataRepository, private val 
             for (id in page) tx.inTransaction { eraseAll(id) }
         } while (page.size == PAGE)
     }
+
+    private suspend fun own(organizationId: UUID, identifier: String, execute: Boolean) = holders.map { it.eraseOwn(organizationId, identifier, execute) }
+    private fun ErasureSummary.plus(others: List<OwnRecords>) = copy(otherErased = others.sumOf { it.erased }, otherRetained = others.sumOf { it.retained })
 
     private suspend fun find(organizationId: UUID, identifier: String) = repo.find(organizationId, identifier, holders.flatMap { it.holding(organizationId, identifier) })
         .map { r -> if (!r.pending && holders.any { it.unresolved(r.obligationId) }) PersonalRecord(r.obligationId, true, r.lastMovement) else r }
