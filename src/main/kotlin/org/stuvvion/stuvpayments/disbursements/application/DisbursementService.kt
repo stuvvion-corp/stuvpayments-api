@@ -19,7 +19,7 @@ enum class AccountType { AHORROS, CORRIENTE }
 
 data class Batch(
     val id: UUID, val organizationId: UUID, val name: String, val status: BatchStatus, val count: Int, val totalCents: Long, val createdBy: String, val createdAt: Instant,
-    val approvedBy: String?, val approvedAt: Instant?,
+    val approvedBy: String?, val approvedAt: Instant?, val exportedAt: Instant? = null,
 )
 
 /** [document] y [account] en claro solo dentro de la aplicación. [detail]: comprobante del banco o motivo del rechazo. */
@@ -28,8 +28,8 @@ data class Item(
     val status: ItemStatus, val detail: String?,
 )
 
-/** [paid]: la línea se pagó, así que respalda un egreso. */
-class StoredDocument(val batchId: UUID, val line: Int, val document: String, val paid: Boolean, val createdAt: Instant)
+/** [paid]: la línea se pagó, así que respalda un egreso. [toPay]: está en una orden que todavía se puede pagar. */
+class StoredDocument(val batchId: UUID, val line: Int, val document: String, val paid: Boolean, val toPay: Boolean, val createdAt: Instant)
 
 interface DisbursementRepository {
     suspend fun insert(batch: Batch, items: List<Item>)
@@ -42,6 +42,12 @@ interface DisbursementRepository {
     /** Todas las líneas de la organización con la fecha de la orden: para atender la eliminación de datos. */
     suspend fun documents(organizationId: UUID): List<StoredDocument>
     suspend fun erase(organizationId: UUID, batchId: UUID, line: Int)
+    /** Anota la primera descarga. false si ya se había descargado. */
+    suspend fun markExported(id: UUID, at: Instant): Boolean
+    /** Líneas sin eliminar de órdenes creadas antes de [before]: (organización, orden, línea). */
+    suspend fun expired(before: Instant, limit: Int): List<Triple<UUID, UUID, Int>>
+    suspend fun selfApproval(organizationId: UUID): Boolean
+    suspend fun saveSelfApproval(organizationId: UUID, allowed: Boolean, by: String, at: Instant)
     /** false si esa línea no está pagada ni pendiente. */
     suspend fun reject(batchId: UUID, line: Int, reason: String): Boolean
 }
@@ -76,7 +82,15 @@ class DisbursementService(private val repo: DisbursementRepository, private val 
 
     suspend fun detail(organizationId: UUID, id: UUID): Pair<Batch, List<Item>> = found(organizationId, id) to repo.items(organizationId, id)
 
-    suspend fun approve(organizationId: UUID, id: UUID, by: String) = move(organizationId, id, BatchStatus.DRAFT, BatchStatus.APPROVED, by)
+    /** La aprueba una persona distinta de la que la preparó, salvo que la organización permita lo contrario. */
+    suspend fun approve(organizationId: UUID, id: UUID, by: String): Batch {
+        if (found(organizationId, id).createdBy == by && !repo.selfApproval(organizationId)) throw ConflictException("another person must approve the batch")
+        return move(organizationId, id, BatchStatus.DRAFT, BatchStatus.APPROVED, by)
+    }
+
+    suspend fun selfApproval(organizationId: UUID): Boolean = repo.selfApproval(organizationId)
+
+    suspend fun allowSelfApproval(organizationId: UUID, allowed: Boolean, by: String) = repo.saveSelfApproval(organizationId, allowed, by, now())
 
     suspend fun cancel(organizationId: UUID, id: UUID, by: String): Batch {
         val batch = found(organizationId, id)
@@ -84,10 +98,11 @@ class DisbursementService(private val repo: DisbursementRepository, private val 
         return move(organizationId, id, batch.status, BatchStatus.CANCELLED, by)
     }
 
-    /** Líneas por pagar de una orden aprobada. */
-    suspend fun export(organizationId: UUID, id: UUID): List<Item> {
+    /** Líneas por pagar de una orden aprobada. Si ya se descargó, hay que pedirlo con [again]: cargarla dos veces en el banco paga dos veces. */
+    suspend fun export(organizationId: UUID, id: UUID, again: Boolean): List<Item> {
         val batch = found(organizationId, id)
         if (batch.status != BatchStatus.APPROVED) throw ConflictException("only an approved batch can be downloaded")
+        if (!repo.markExported(id, now()) && !again) throw ConflictException("the batch was already downloaded")
         return repo.items(organizationId, id).filter { it.status == ItemStatus.PENDING }
     }
 
@@ -107,13 +122,22 @@ class DisbursementService(private val repo: DisbursementRepository, private val 
 
     override suspend fun erase(obligationId: UUID, complete: Boolean) = Unit
 
-    /** Lo pagado en los últimos siete años se conserva, como lo que respalda un cobro; el resto se elimina. */
+    /** Lo pagado en los últimos siete años se conserva, como lo que respalda un cobro, y lo que está por pagar hasta que se pague o se cancele; el resto se elimina. */
     override suspend fun eraseOwn(organizationId: UUID, identifier: String, execute: Boolean): OwnRecords {
-        val limit = now().atZone(ZoneOffset.UTC).minusYears(RETENTION_YEARS).toInstant()
-        val (retained, erasable) = repo.documents(organizationId).filter { it.document.equals(identifier, ignoreCase = true) }.partition { it.paid && it.createdAt > limit }
+        val limit = retentionLimit()
+        val (retained, erasable) = repo.documents(organizationId).filter { it.document.equals(identifier, ignoreCase = true) }.partition { it.toPay || it.paid && it.createdAt > limit }
         if (execute) erasable.forEach { repo.erase(organizationId, it.batchId, it.line) }
         return OwnRecords(erasable.size, retained.size)
     }
+
+    override suspend fun eraseExpired() {
+        do {
+            val page = repo.expired(retentionLimit(), PAGE)
+            for ((organizationId, batchId, line) in page) repo.erase(organizationId, batchId, line)
+        } while (page.size == PAGE)
+    }
+
+    private fun retentionLimit(): Instant = now().atZone(ZoneOffset.UTC).minusYears(RETENTION_YEARS).toInstant()
 
     private suspend fun move(organizationId: UUID, id: UUID, from: BatchStatus, to: BatchStatus, by: String): Batch {
         found(organizationId, id)
@@ -131,6 +155,7 @@ class DisbursementService(private val repo: DisbursementRepository, private val 
         val COLUMNS = listOf("nombre", "documento", "banco", "tipo", "cuenta", "valor", "concepto")
         const val MAX_ROWS = 1_000
         private const val RETENTION_YEARS = 7L
+        private const val PAGE = 200
         private const val MAX_CENTS = 100_000_000L
         private val ACCOUNT = Regex("^[A-Za-z0-9-]{3,30}$")
     }

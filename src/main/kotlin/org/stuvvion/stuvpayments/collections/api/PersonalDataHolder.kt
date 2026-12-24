@@ -15,4 +15,6 @@ interface PersonalDataHolder {
     suspend fun holding(organizationId: UUID, identifier: String): List<UUID> = emptyList()
     /** Datos de [identifier] que no son de un cobro. Con [execute] false solo los cuenta. */
     suspend fun eraseOwn(organizationId: UUID, identifier: String, execute: Boolean): OwnRecords = OwnRecords()
+    /** Elimina lo que ya cumplió su plazo de conservación. */
+    suspend fun eraseExpired() {}
 }
