@@ -20,6 +20,7 @@ API y página de pago de STUVVION PAYMENTS: Spring Boot, Kotlin, WebFlux y Postg
 | `claims` | Libro de reclamos. Común |
 | `availability` | Disponibilidad del servicio por mes. Común |
 | `points` | STUV QR: puntos de cobro con QR fijo por local o caja |
+| `remittance` | STUV REMITTANCE: solo tecnología, con un operador simulado |
 | `collections` | STUV COLLECT: deudas, página de pago, avisos, reembolsos, pagos en caja, cierre diario y reportes |
 
 ## STUV COLLECT
@@ -41,6 +42,12 @@ Cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nu
 - **QR dinámico.** El `paymentUrl` de cualquier cobro puede mostrarse como QR.
 - **QR fijo.** Cada punto de cobro (local, caja) tiene una dirección `/q/…`. Quien la abre escribe sus datos (y el valor, si el punto no lo fija) y pasa a la página de pago. La referencia empieza con el código del punto. Los cobros de QR sin pagar se anulan a las 24 horas; hay un tope de 120 por hora y punto.
 - Estos QR abren la página de pago de la organización. **No son un QR interbancario**: eso exige convenios que no existen.
+
+## STUV REMITTANCE (solo tecnología)
+
+Cotización, beneficiarios (documento y cuenta cifrados), envío y recepción, estados y trazabilidad, detrás de la interfaz `RemittanceProvider`. **STUVVION no recibe, guarda ni mueve dinero** y no existe ningún acuerdo con un operador. Con `REMITTANCE_PROVIDER=simulator` funciona una simulación sin tarifas ni tasas; vacío (por defecto) está apagado y así debe quedar en producción.
+
+Antes de conectar un operador real faltan: su contrato, confirmar con un abogado qué autorización se necesita, los controles de prevención de lavado de activos que exija, y la eliminación de datos de beneficiarios a pedido.
 
 ## API
 
@@ -83,6 +90,7 @@ JWT de Management, o una clave en `X-Api-Key` (ver [Conectar otro sistema](#cone
 | `GET /api/v1/incidents`, `POST /api/v1/incidents/{id}/resolve` | Diferencias que revisa una persona |
 | `GET /api/v1/ledger/balances` | Totales por cuenta contable |
 | `GET, POST /api/v1/collection-points`, `PUT …/{id}` | Puntos de cobro con QR fijo |
+| `GET /api/v1/remittances/status`, `…/beneficiaries`, `POST …/quotes`, `GET, POST /api/v1/remittances`, `POST …/{id}/refresh`, `…/cancel` | Remesas (propietario) |
 
 Fuera de su horario, un operador recibe 403 con el código `outside_schedule`.
 
