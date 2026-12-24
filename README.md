@@ -57,11 +57,11 @@ Niveles: plataforma → socio → comercio → local y caja (los dos últimos, e
 
 ## STUV DISBURSE
 
-Órdenes de pago a proveedores o personal: se suben en CSV (`nombre,documento,banco,tipo,cuenta,valor,concepto`; admite `;`), el propietario las aprueba, descarga el archivo, paga en su banco y anota el comprobante o los rechazos. **STUVVION no mueve dinero** ni se conecta a ningún banco, y el archivo descargado no sigue el formato de un banco en particular.
+Órdenes de pago a proveedores o personal: se suben en CSV (`nombre,documento,banco,tipo,cuenta,valor,concepto`; admite `;`), el propietario las aprueba, descarga el archivo, paga en su banco y anota el comprobante o los rechazos. Volver a descargar la misma orden pide confirmarlo. Quien la prepara no puede aprobarla, salvo que el propietario lo permita (organizaciones de una sola persona). **STUVVION no mueve dinero** ni se conecta a ningún banco, y el archivo descargado no sigue el formato de un banco en particular.
 
 ## STUV CONNECT
 
-Otro sistema se conecta por la API y los avisos firmados (ver [Conectar otro sistema](#conectar-otro-sistema)) o sube un CSV de cobros a `POST /api/v1/obligations/import` (`referencia,nombre,correo,concepto,valor,iva`, `vence` opcional; hasta 500 líneas). Conectores con bancos u otros proveedores necesitan su documentación y su acuerdo.
+Otro sistema se conecta por la API y los avisos firmados (ver [Conectar otro sistema](#conectar-otro-sistema)) o sube un CSV de cobros a `POST /api/v1/obligations/import` (`referencia,nombre,correo,concepto,valor,iva`, opcionales `vence`, `identificacion`, `tipo_id`, `nombre_factura` y `direccion`; hasta 500 líneas). Conectores con bancos u otros proveedores necesitan su documentación y su acuerdo.
 
 ## API
 

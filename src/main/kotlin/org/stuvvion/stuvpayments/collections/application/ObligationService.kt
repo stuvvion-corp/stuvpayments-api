@@ -10,6 +10,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
 import org.stuvvion.stuvpayments.collections.api.Buyer
+import org.stuvvion.stuvpayments.collections.api.BuyerIdType
 import org.stuvvion.stuvpayments.collections.api.NewCharge
 import org.stuvvion.stuvpayments.collections.api.OpenedCharge
 import org.stuvvion.stuvpayments.collections.api.ObligationsApi
@@ -115,17 +116,24 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     }
 
     /**
-     * Carga masiva desde otro sistema (colegio, proveedor de internet, gimnasio). Columnas: referencia, nombre, correo, concepto, valor, iva y, si se quiere, vence.
+     * Carga masiva desde otro sistema (colegio, proveedor de internet, gimnasio). Columnas: referencia, nombre, correo, concepto, valor, iva y, si se quiere, vence,
+     * identificacion, tipo_id (CEDULA, RUC, PASSPORT o FOREIGN), nombre_factura y direccion.
      * Un error de formato rechaza el archivo; un cobro que no se puede crear se informa por línea. Volver a subir el mismo archivo no duplica nada.
      */
     suspend fun importCsv(organizationId: UUID, csv: String): ImportResult {
-        val (separator, rows) = CsvTable.parse(csv, listOf("referencia", "nombre", "correo", "concepto", "valor", "iva"), listOf("vence"), MAX_IMPORT)
+        val (separator, rows) = CsvTable.parse(csv, listOf("referencia", "nombre", "correo", "concepto", "valor", "iva"), listOf("vence", "identificacion", "tipo_id", "nombre_factura", "direccion"), MAX_IMPORT)
         val charges = rows.map { row ->
             fun bad(what: String): Nothing = throw InvalidInputException("line ${row.line}: $what")
             val cents = CsvTable.cents(row["valor"], separator) ?: bad("invalid valor")
             val vat = row["iva"].replace(',', '.').toBigDecimalOrNull() ?: bad("invalid iva")
             val due = row["vence"].ifEmpty { null }?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: bad("vence must be AAAA-MM-DD") }
-            row.line to NewObligation(row["referencia"], row["nombre"], row["correo"], row["concepto"], cents, vat, due)
+            val id = row["identificacion"]
+            val buyer = if (id.isEmpty()) null else {
+                // Sin tipo, 10 dígitos es cédula y 13 es RUC; lo demás hay que indicarlo.
+                val type = row["tipo_id"].uppercase().ifEmpty { if (id.all(Char::isDigit) && id.length == 10) "CEDULA" else if (id.all(Char::isDigit) && id.length == 13) "RUC" else "" }
+                Buyer(BuyerIdType.entries.find { it.name == type } ?: bad("tipo_id must be CEDULA, RUC, PASSPORT or FOREIGN"), id, row["nombre_factura"].ifEmpty { row["nombre"] }, row["direccion"].ifEmpty { null })
+            }
+            row.line to NewObligation(row["referencia"], row["nombre"], row["correo"], row["concepto"], cents, vat, due, buyer)
         }
         var accepted = 0
         val failed = mutableListOf<ImportFailure>()

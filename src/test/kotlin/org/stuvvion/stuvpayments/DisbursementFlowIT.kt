@@ -32,7 +32,7 @@ class DisbursementFlowIT {
         http = WebTestClient.bindToApplicationContext(context).apply(SecurityMockServerConfigurers.springSecurity()).build()
     }
 
-    private fun client(of: UUID = org, role: String = "OWNER") = http.mutateWith(mockJwt().jwt { it.subject("ana").claim("org_id", of.toString()).claim("role", role) })
+    private fun client(of: UUID = org, role: String = "OWNER") = http.mutateWith(mockJwt().jwt { it.subject(if (role == "OWNER") "ana" else "beto").claim("org_id", of.toString()).claim("role", role) })
     private fun WebTestClient.ResponseSpec.text(): String = expectBody(String::class.java).returnResult().responseBody.orEmpty()
     private fun WebTestClient.ResponseSpec.json(): JsonNode = JSON.readTree(text())
     private fun csv(uri: String, body: String, role: String = "OWNER") = client(role = role).post().uri(uri).contentType(MediaType("text", "csv")).bodyValue(body).exchange()
@@ -49,6 +49,10 @@ class DisbursementFlowIT {
         assertEquals(11_250L, post("/api/v1/disbursements/$id/approve").expectStatus().isOk.json()["totalCents"].longValue())
         val download = post("/api/v1/disbursements/$id/export").expectStatus().isOk.text()
         assertTrue("\"'=Paz; Luz\";1710034065;Banco A;AHORROS;2200112233;12,50" in download)
+        post("/api/v1/disbursements/$id/export").expectStatus().isEqualTo(409)
+        post("/api/v1/disbursements/$id/export?again=true").expectStatus().isOk
+        // Lo que está por pagar no se elimina: el archivo del banco saldría sin cuenta.
+        assertEquals(1, post("/api/v1/personal-data/erasures", """{"identifier":"0912345675"}""").json()["otherRetained"].intValue())
         assertEquals("PAID", post("/api/v1/disbursements/$id/paid", """{"reference":"TRX-1"}""").expectStatus().isOk.json()["status"].stringValue())
         post("/api/v1/disbursements/$id/items/3/reject", """{"reason":"Cuenta cerrada"}""").expectStatus().isNoContent
         post("/api/v1/disbursements/$id/cancel").expectStatus().isEqualTo(409)
@@ -62,6 +66,23 @@ class DisbursementFlowIT {
         assertEquals(1, paid["otherRetained"].intValue())
         assertEquals(1, post("/api/v1/personal-data/erasures", """{"identifier":"0912345675"}""").json()["otherErased"].intValue())
         assertEquals("Datos eliminados", client().get().uri("/api/v1/disbursements/$id").exchange().json()["items"][1]["name"].stringValue())
+    }
+
+    @Test fun `whoever prepares an order does not approve it unless the organization allows it`() {
+        val id = csv("/api/v1/disbursements?name=Propia", file).expectStatus().isCreated.json()["id"].stringValue()
+        post("/api/v1/disbursements/$id/approve").expectStatus().isEqualTo(409)
+        fun allow(role: String) = client(role = role).put().uri("/api/v1/disbursements/settings").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"selfApproval":true}""").exchange()
+        allow("MEMBER").expectStatus().isForbidden
+        allow("OWNER").expectStatus().isOk
+        post("/api/v1/disbursements/$id/approve").expectStatus().isOk
+    }
+
+    @Test fun `a bulk load can identify the customer`() {
+        client().put().uri("/api/v1/charge-settings").contentType(MediaType.APPLICATION_JSON).bodyValue("""{"requireBuyer":true}""").exchange().expectStatus().isOk
+        val result = csv("/api/v1/obligations/import", "referencia,nombre,correo,concepto,valor,iva,identificacion\nB-1,Luz Paz,luz@example.com,Cuota,5,0,1710034065\nB-2,Leo,leo@example.com,Cuota,5,0,").expectStatus().isOk.json()
+        assertEquals(1, result["accepted"].intValue())
+        assertEquals(3, result["failed"][0]["line"].intValue())
+        assertEquals("CEDULA", client().get().uri("/api/v1/obligations").exchange().json()[0]["buyer"]["idType"].stringValue())
     }
 
     @Test fun `charges are loaded from a file without duplicating them`() {

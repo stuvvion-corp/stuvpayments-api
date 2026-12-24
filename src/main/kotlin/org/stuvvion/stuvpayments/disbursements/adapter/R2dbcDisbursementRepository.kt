@@ -68,11 +68,12 @@ class R2dbcDisbursementRepository(private val db: DatabaseClient, private val ci
     }
 
     override suspend fun documents(organizationId: UUID): List<StoredDocument> =
-        db.sql("SELECT i.batch_id, i.line, i.document, i.status, b.created_at FROM disbursement_item i JOIN disbursement_batch b ON b.id = i.batch_id WHERE i.org_id = :org AND i.name <> '$ERASED'")
+        db.sql("SELECT i.batch_id, i.line, i.document, i.status, b.status AS batch_status, b.created_at FROM disbursement_item i JOIN disbursement_batch b ON b.id = i.batch_id WHERE i.org_id = :org AND i.name <> '$ERASED'")
             .bind("org", organizationId).map { r, _ ->
                 val batch = r.uuid("batch_id")
                 val line = r.get("line", Int::class.javaObjectType)!!
-                StoredDocument(batch, line, cipher.decrypt(r.text("document"), context(organizationId, batch, line)), r.text("status") == "PAID", r.instant("created_at"))
+                StoredDocument(batch, line, cipher.decrypt(r.text("document"), context(organizationId, batch, line)), r.text("status") == "PAID",
+                    r.text("status") == "PENDING" && r.text("batch_status") in listOf("DRAFT", "APPROVED"), r.instant("created_at"))
             }.flow().toList()
 
     override suspend fun erase(organizationId: UUID, batchId: UUID, line: Int) {
@@ -81,12 +82,30 @@ class R2dbcDisbursementRepository(private val db: DatabaseClient, private val ci
             .bind("empty", cipher.encrypt("", context)).bind("id", batchId).bind("line", line).fetch().awaitRowsUpdated()
     }
 
+    override suspend fun markExported(id: UUID, at: Instant): Boolean =
+        db.sql("UPDATE disbursement_batch SET exported_at = :at WHERE id = :id AND exported_at IS NULL").bind("at", at.utc()).bind("id", id).fetch().awaitRowsUpdated() == 1L
+
+    override suspend fun expired(before: Instant, limit: Int): List<Triple<UUID, UUID, Int>> =
+        db.sql("SELECT i.org_id, i.batch_id, i.line FROM disbursement_item i JOIN disbursement_batch b ON b.id = i.batch_id WHERE b.created_at < :before AND i.name <> '$ERASED' LIMIT :limit")
+            .bind("before", before.utc()).bind("limit", limit).map { r, _ -> Triple(r.uuid("org_id"), r.uuid("batch_id"), r.get("line", Int::class.javaObjectType)!!) }.flow().toList()
+
+    override suspend fun selfApproval(organizationId: UUID): Boolean =
+        db.sql("SELECT self_approval FROM disbursement_settings WHERE org_id = :org").bind("org", organizationId)
+            .map { r, _ -> r.get("self_approval", Boolean::class.javaObjectType)!! }.awaitOneOrNull() ?: false
+
+    override suspend fun saveSelfApproval(organizationId: UUID, allowed: Boolean, by: String, at: Instant) {
+        db.sql(
+            """INSERT INTO disbursement_settings (org_id, self_approval, updated_by, updated_at) VALUES (:org, :allowed, :by, :at)
+               ON CONFLICT (org_id) DO UPDATE SET self_approval = :allowed, updated_by = :by, updated_at = :at""",
+        ).bind("org", organizationId).bind("allowed", allowed).bind("by", by).bind("at", at.utc()).fetch().awaitRowsUpdated()
+    }
+
     override suspend fun reject(batchId: UUID, line: Int, reason: String): Boolean =
         db.sql("UPDATE disbursement_item SET status = 'REJECTED', detail = :reason WHERE batch_id = :id AND line = :line AND status <> 'REJECTED'")
             .bind("reason", reason).bind("id", batchId).bind("line", line).fetch().awaitRowsUpdated() == 1L
 
     private fun Readable.batch() = Batch(
         uuid("id"), uuid("org_id"), text("name"), BatchStatus.valueOf(text("status")), get("item_count", Int::class.javaObjectType)!!, long("total_cents"), text("created_by"),
-        instant("created_at"), textOrNull("approved_by"), instantOrNull("approved_at"),
+        instant("created_at"), textOrNull("approved_by"), instantOrNull("approved_at"), instantOrNull("exported_at"),
     )
 }

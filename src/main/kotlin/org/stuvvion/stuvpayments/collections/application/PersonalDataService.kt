@@ -57,6 +57,7 @@ class PersonalDataService(private val repo: PersonalDataRepository, private val 
             val page = repo.due(today, PAGE)
             for (id in page) tx.inTransaction { eraseAll(id) }
         } while (page.size == PAGE)
+        holders.forEach { tx.inTransaction { it.eraseExpired() } }
     }
 
     private suspend fun own(organizationId: UUID, identifier: String, execute: Boolean) = holders.map { it.eraseOwn(organizationId, identifier, execute) }

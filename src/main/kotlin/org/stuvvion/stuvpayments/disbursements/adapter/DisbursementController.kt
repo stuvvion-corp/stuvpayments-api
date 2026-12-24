@@ -10,6 +10,7 @@ import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -25,10 +26,11 @@ import org.stuvvion.stuvpayments.shared.adapter.organizationId
 import org.stuvvion.stuvpayments.shared.adapter.owner
 
 class PaidRequest(val reference: String)
+class DisbursementSettings(val selfApproval: Boolean)
 class RejectRequest(val reason: String)
 
 data class BatchResponse(
-    val id: UUID, val name: String, val status: BatchStatus, val count: Int, val totalCents: Long, val createdAt: Instant, val approvedAt: Instant?,
+    val id: UUID, val name: String, val status: BatchStatus, val count: Int, val totalCents: Long, val createdAt: Instant, val approvedAt: Instant?, val exportedAt: Instant?,
 )
 /** [account] y [document] salen ocultos salvo los últimos cuatro caracteres; completos solo en el archivo para el banco. */
 data class ItemResponse(
@@ -48,6 +50,15 @@ class DisbursementController(private val disbursements: DisbursementService) {
     @GetMapping
     suspend fun list(auth: Authentication) = disbursements.list(auth.owner()).map { it.view() }
 
+    @GetMapping("/settings")
+    suspend fun settings(auth: Authentication) = DisbursementSettings(disbursements.selfApproval(auth.owner()))
+
+    @PutMapping("/settings")
+    suspend fun saveSettings(auth: Authentication, @RequestBody b: DisbursementSettings): DisbursementSettings {
+        disbursements.allowSelfApproval(auth.owner(), b.selfApproval, auth.name)
+        return b
+    }
+
     @GetMapping("/{id}")
     suspend fun detail(auth: Authentication, @PathVariable id: UUID): BatchDetailResponse = disbursements.detail(auth.owner(), id).let { (batch, items) ->
         BatchDetailResponse(batch.view(), items.map { ItemResponse(it.line, it.name, masked(it.document), it.bank, it.accountType, masked(it.account), it.amountCents, it.concept, it.status, it.detail) })
@@ -61,9 +72,9 @@ class DisbursementController(private val disbursements: DisbursementService) {
 
     /** Es POST para que la descarga, que lleva cuentas completas, quede en la bitácora. */
     @PostMapping("/{id}/export")
-    suspend fun export(auth: Authentication, @PathVariable id: UUID): ResponseEntity<Flow<String>> = Csv.file(
+    suspend fun export(auth: Authentication, @PathVariable id: UUID, @RequestParam(defaultValue = "false") again: Boolean): ResponseEntity<Flow<String>> = Csv.file(
         "orden-de-pago.csv", listOf("linea", "nombre", "documento", "banco", "tipo", "cuenta", "valor", "concepto"),
-        disbursements.export(auth.owner(), id).map { listOf(it.line, it.name, it.document, it.bank, it.accountType.name, it.account, Csv.money(it.amountCents), it.concept) }.asFlow(),
+        disbursements.export(auth.owner(), id, again).map { listOf(it.line, it.name, it.document, it.bank, it.accountType.name, it.account, Csv.money(it.amountCents), it.concept) }.asFlow(),
     )
 
     @PostMapping("/{id}/paid")
@@ -74,5 +85,5 @@ class DisbursementController(private val disbursements: DisbursementService) {
     suspend fun reject(auth: Authentication, @PathVariable id: UUID, @PathVariable line: Int, @RequestBody b: RejectRequest) = disbursements.reject(auth.owner(), id, line, b.reason)
 
     private fun masked(v: String) = "••••" + v.takeLast(4)
-    private fun Batch.view() = BatchResponse(id, name, status, count, totalCents, createdAt, approvedAt)
+    private fun Batch.view() = BatchResponse(id, name, status, count, totalCents, createdAt, approvedAt, exportedAt)
 }
