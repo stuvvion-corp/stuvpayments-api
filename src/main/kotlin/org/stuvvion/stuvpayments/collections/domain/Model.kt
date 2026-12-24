@@ -14,6 +14,8 @@ data class Obligation(
     /** Total, con IVA incluido. */
     val amountCents: Long, val vatPercent: BigDecimal, val dueDate: LocalDate?, val status: ObligationStatus, val createdAt: Instant, val updatedAt: Instant,
     val buyer: Buyer? = null,
+    /** A dónde vuelve quien paga (tienda en línea). Solo se muestra como enlace. */
+    val returnUrl: String? = null,
 )
 
 /** Enlace pedido a Nuvei. [url] es null mientras se crea. Un enlace cerrado todavía puede traer un pago que se hizo antes de cerrarlo. */
