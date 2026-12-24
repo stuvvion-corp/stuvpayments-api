@@ -1,0 +1,32 @@
+# Prueba la API y construye la imagen en cada PR y en main. No publica ni despliega nada.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: gradle/actions/setup-gradle@v4
+      # integrationTest levanta PostgreSQL con Testcontainers (Docker ya viene en el equipo).
+      - run: ./gradlew --no-daemon test integrationTest --console=plain
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: informe-de-pruebas, path: build/reports/tests }
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t stuvpayments-api:ci .
