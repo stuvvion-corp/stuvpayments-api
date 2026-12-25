@@ -24,6 +24,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: informe-de-pruebas, path: build/reports/tests }
+  plugin:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: php plugins/woocommerce/tests/run.php
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
