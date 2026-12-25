@@ -40,7 +40,7 @@ Cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nu
 
 ## STUV PAY y STUV QR
 
-- **Tienda en línea.** `POST /api/v1/obligations` admite `returnUrl` (`https`): la página de pago muestra "Volver a …". Volver no confirma el pago; lo confirma el aviso al sistema de la organización.
+- **Tienda en línea.** `POST /api/v1/obligations` admite `returnUrl` (`https`): la página de pago muestra "Volver a …". Volver no confirma el pago; lo confirma el aviso al sistema de la organización. Para WooCommerce hay un [plugin](plugins/woocommerce/README.md).
 - **QR dinámico.** El `paymentUrl` de cualquier cobro puede mostrarse como QR.
 - **QR fijo.** Cada punto de cobro (local, caja) tiene una dirección `/q/…`. Quien la abre escribe sus datos (y el valor, si el punto no lo fija) y pasa a la página de pago. La referencia empieza con el código del punto. Los cobros de QR sin pagar se anulan a las 24 horas; hay un tope de 120 por hora y punto.
 - Estos QR abren la página de pago de la organización. **No son un QR interbancario**: eso exige convenios que no existen.
