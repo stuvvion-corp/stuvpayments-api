@@ -53,7 +53,7 @@ Antes de conectar un operador real faltan: su contrato, confirmar con un abogado
 
 ## Socios y marca blanca
 
-Niveles: plataforma → socio → comercio → local y caja (los dos últimos, en los puntos de QR). Quien opera la plataforma decide qué organizaciones son socias con `PARTNER_ORG_IDS`. El socio guarda su nombre, color, contacto y logotipo (PNG de hasta 100 KB) y genera un código de un solo uso, válido 7 días; el propietario de un comercio lo escribe para unirse y puede salir cuando quiera. Desde entonces sus páginas de pago, reclamos y QR llevan la marca del socio. El socio ve totales por comercio (pagado en 30 días y pendiente), nunca cobros ni datos de quienes pagan. No hay comisiones ni tarifas de socio.
+Niveles: plataforma → socio → comercio → local y caja (los dos últimos, en los puntos de QR). Quien opera la plataforma decide qué organizaciones son socias con `PARTNER_ORG_IDS`. El socio guarda su nombre, color, contacto y logotipo (PNG de hasta 100 KB) y genera un código de un solo uso, válido 7 días; el propietario de un comercio lo escribe para unirse y puede salir cuando quiera. Desde entonces sus páginas de pago, reclamos y QR llevan la marca del socio. El socio ve totales por comercio (pagado en 30 días y pendiente), nunca cobros ni datos de quienes pagan. El socio puede anotar la comisión acordada con cada comercio y ver el cálculo por mes; aquí no se cobra ni se descuenta.
 
 ## STUV DISBURSE
 
@@ -222,3 +222,7 @@ Nuvei exige avisar por correo al cliente de cada pago, con el detalle, la transa
 ```
 
 Los contextos (cada módulo de la tabla) solo se hablan por sus paquetes `api`; `ArchitectureTest` lo comprueba. Las variables de entorno están en `.env.example`.
+
+## Avisos a quien opera la plataforma
+
+Con `OPERATIONS_EMAIL` (y el correo de Resend configurado) llega un resumen de los errores internos, como mucho cada 15 minutos. No lleva datos de clientes. Complementa al monitor externo, que solo ve si el servicio responde.

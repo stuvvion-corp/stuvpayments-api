@@ -83,6 +83,7 @@ import org.stuvvion.stuvpayments.reminders.application.ReminderService
 import org.stuvvion.stuvpayments.settlements.adapter.R2dbcSettlementRepository
 import org.stuvvion.stuvpayments.settlements.application.SettlementService
 import org.stuvvion.stuvpayments.shared.adapter.R2dbcTransactionRunner
+import org.stuvvion.stuvpayments.shared.adapter.ErrorAlerts
 import org.stuvvion.stuvpayments.shared.adapter.ResendMailSender
 import org.stuvvion.stuvpayments.shared.application.MailSender
 import org.stuvvion.stuvpayments.shared.application.SecretCipher
@@ -174,6 +175,8 @@ class WiringConfig {
 
     @Bean fun mailSender(builder: WebClient.Builder, @Value("\${stuvpayments.mail.resend-api-key}") key: String, @Value("\${stuvpayments.mail.from}") from: String, @Value("\${stuvpayments.mail.resend-url}") url: String) =
         ResendMailSender(builder.clone().build(), url, key, from)
+
+    @Bean fun errorAlerts(mail: MailSender, @Value("\${stuvpayments.operations.email:}") to: String, clock: Clock) = ErrorAlerts(mail, to.trim(), clock)
 
     @Bean fun claimService(db: DatabaseClient, receivables: ReceivablesFacade, mail: MailSender, tx: TransactionRunner, clock: Clock) = ClaimService(R2dbcClaimRepository(db), receivables, mail, tx, clock)
 
