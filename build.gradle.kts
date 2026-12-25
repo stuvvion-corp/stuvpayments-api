@@ -60,7 +60,17 @@ dependencies {
 
 tasks.withType<Test> { useJUnitPlatform() }
 
-tasks.test { useJUnitPlatform { excludeTags("integration") } }
+tasks.test { useJUnitPlatform { excludeTags("integration", "load") } }
+
+// Prueba de carga a mano (requiere Docker): ./gradlew loadTest
+tasks.register<Test>("loadTest") {
+    description = "Carga corta contra la aplicación levantada."
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("load") }
+    testLogging { showStandardStreams = true }
+}
 
 // Requiere Docker (Testcontainers). Ejecutar: ./gradlew integrationTest
 tasks.register<Test>("integrationTest") {
