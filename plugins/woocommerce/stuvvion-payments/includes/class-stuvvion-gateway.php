@@ -114,15 +114,37 @@ class Stuvvion_Gateway extends WC_Payment_Gateway {
 		if ( ! $orders ) {
 			return 200; // Un cobro que no salió de esta tienda.
 		}
-		$order = $orders[0];
-		if ( 'charge.paid' === $event['type'] && ! $order->is_paid() ) {
-			if ( (int) $data['amountCents'] === (int) $order->get_meta( '_stuvvion_cents' ) ) {
-				$order->payment_complete( $data['paymentId'] );
-			} else {
-				$order->update_status( 'on-hold', 'El importe pagado no coincide con el pedido.' );
+		$order      = $orders[0];
+		$obligation = (string) $data['obligationId'];
+		// El cobro con el que quedó pagado el pedido. Si cambió entre intentos, el cliente puede pagar más de uno.
+		$paid_with = (string) $order->get_meta( '_stuvvion_paid' );
+		$other     = '' !== $paid_with && $paid_with !== $obligation;
+		if ( 'charge.paid' === $event['type'] ) {
+			if ( $other || ( '' === $paid_with && $order->is_paid() ) ) {
+				if ( ! $order->get_meta( '_stuvvion_extra_' . $obligation ) ) {
+					$order->update_meta_data( '_stuvvion_extra_' . $obligation, 1 );
+					$order->add_order_note( sprintf( 'POSIBLE DOBLE PAGO: llegó otro pago de USD %.2f (cobro %s) para un pedido ya pagado. Revísalo en STUVVION Payments y devuélvelo.', $data['amountCents'] / 100, $obligation ) );
+					$order->save();
+				}
+			} elseif ( ! $order->is_paid() ) {
+				if ( (int) $data['amountCents'] === (int) $order->get_meta( '_stuvvion_cents' ) ) {
+					if ( $order->has_status( 'on-hold' ) ) {
+						$order->add_order_note( 'El pedido estaba en espera: revisa en STUVVION Payments si hay un pago anterior que devolver.' );
+					}
+					$order->update_meta_data( '_stuvvion_paid', $obligation );
+					$order->save();
+					$order->payment_complete( $data['paymentId'] );
+				} else {
+					$order->update_status( 'on-hold', 'El importe pagado no coincide con el pedido.' );
+				}
 			}
-		} elseif ( 'charge.refunded' === $event['type'] && ! $order->has_status( 'refunded' ) ) {
-			$order->update_status( 'refunded', 'Pago devuelto en STUVVION Payments.' );
+		} elseif ( 'charge.refunded' === $event['type'] ) {
+			if ( $other ) {
+				// Devolver el pago sobrante no devuelve el pedido.
+				$order->add_order_note( 'Se devolvió en STUVVION Payments un pago que no es el de este pedido (cobro ' . $obligation . ').' );
+			} elseif ( ! $order->has_status( 'refunded' ) ) {
+				$order->update_status( 'refunded', 'Pago devuelto en STUVVION Payments.' );
+			}
 		}
 		return 200;
 	}
