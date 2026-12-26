@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper
 
 /** Socios y marca blanca, con PostgreSQL real. */
 @Tag("integration")
-@SpringBootTest
+@SpringBootTest(properties = ["stuvpayments.cors.allowed-origins=https://web.example.com"])
 class PartnerFlowIT {
     @Autowired lateinit var context: ApplicationContext
     private lateinit var http: WebTestClient
@@ -39,6 +39,15 @@ class PartnerFlowIT {
 
     private fun charge(of: UUID) = send(of, "POST", "/api/v1/obligations", """{"reference":"S-${UUID.randomUUID()}","payerName":"Luz","payerEmail":"luz@example.com","concept":"Cuota","amountCents":700,"vatPercent":0}""")
         .expectStatus().isCreated.json()["paymentUrl"].stringValue().removePrefix("https://cobros.example.com")
+
+    @Test fun `the web app on its own domain may call the API and load the partner logo`() {
+        fun preflight(path: String, origin: String) = http.options().uri("https://api.example.com$path").header("Origin", origin)
+            .header("Access-Control-Request-Method", "GET").header("Access-Control-Request-Headers", "x-correlation-id").exchange()
+        for (path in listOf("/api/v1/summary", "/brand/$PARTNER.png")) {
+            preflight(path, "https://web.example.com").expectStatus().isOk.expectHeader().valueEquals("Access-Control-Allow-Origin", "https://web.example.com")
+            preflight(path, "https://otra.example.com").expectStatus().isForbidden
+        }
+    }
 
     @Test fun `a merchant joins with a code, its pages take the partner brand and the partner only sees totals`() {
         val merchant = UUID.randomUUID()
