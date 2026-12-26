@@ -59,7 +59,7 @@ class SecurityConfig {
         val cors = CorsConfiguration().apply {
             allowedOrigins = origins.filter { it.isNotBlank() }
             allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-            allowedHeaders = listOf("Authorization", "Content-Type", "Idempotency-Key")
+            allowedHeaders = listOf("Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-Id")
             maxAge = 600
         }
         val source: CorsConfigurationSource = UrlBasedCorsConfigurationSource().apply { registerCorsConfiguration("/api/**", cors) }
@@ -71,13 +71,24 @@ class SecurityConfig {
             .authorizeExchange { it.pathMatchers(HttpMethod.OPTIONS).permitAll().anyExchange().authenticated() }.build()
     }
 
+    /** La web del panel pide el logotipo del socio desde su propio dominio. */
+    private fun brandCors(origins: List<String>): CorsConfigurationSource = UrlBasedCorsConfigurationSource().apply {
+        registerCorsConfiguration("/brand/**", CorsConfiguration().apply {
+            allowedOrigins = origins.filter { it.isNotBlank() }
+            allowedMethods = listOf("GET")
+            allowedHeaders = listOf("X-Correlation-Id")
+            maxAge = 600
+        })
+    }
+
     /**
      * El contrato OpenAPI y Swagger UI solo existen si `API_DOCS_ENABLED=true` (springdoc responde 404 si no); aquí solo se deja de
      * bloquearlos para que esa opción funcione en desarrollo y staging. En producción sigue desactivado por defecto.
      */
     @Bean @Order(2)
-    fun defaultChain(http: ServerHttpSecurity): SecurityWebFilterChain =
-        http.csrf { it.disable() }.formLogin { it.disable() }.httpBasic { it.disable() }.logout { it.disable() }
+    fun defaultChain(http: ServerHttpSecurity, @Value("\${stuvpayments.cors.allowed-origins:}") origins: List<String>): SecurityWebFilterChain =
+        http.cors { it.configurationSource(brandCors(origins)) }
+            .csrf { it.disable() }.formLogin { it.disable() }.httpBasic { it.disable() }.logout { it.disable() }
             .authorizeExchange {
                 it.pathMatchers("/actuator/health", "/actuator/health/**").permitAll()
                     .pathMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
