@@ -42,4 +42,7 @@ check( 1150 === stuvvion_cents( '11.50' ), 'centavos' );
 check( 15.0 === stuvvion_vat_percent( array( array( 10, 1.5 ), array( 0.33, 0.05 ) ) ), 'una tarifa' );
 check( 0.0 === stuvvion_vat_percent( array( array( 10, 0 ) ) ), 'sin IVA' );
 check( null === stuvvion_vat_percent( array( array( 10, 1.5 ), array( 10, 0 ) ) ), 'tarifas mezcladas' );
+check( null === stuvvion_buyer( ' ', 'Ana', '', '' ), 'consumidor final' );
+check( 'CEDULA' === stuvvion_buyer( '171003406-5', 'Ana', 'Acme', '' )['idType'], 'cédula' );
+check( 'Acme' === stuvvion_buyer( '1790012345001', 'Ana', 'Acme', 'Quito' )['name'], 'RUC a nombre de la empresa' );
 echo "OK\n";

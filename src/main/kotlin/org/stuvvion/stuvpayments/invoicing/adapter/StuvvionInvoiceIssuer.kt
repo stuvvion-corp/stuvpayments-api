@@ -129,7 +129,7 @@ class StuvvionInvoiceIssuer(private val web: WebClient, private val url: String,
         throw unreachable(e.javaClass.simpleName)
     }
 
-    private fun unreachable(reason: String) = Unreachable(reason).also { log.warn("invoicing request failed: {}", reason) }
+    private fun unreachable(reason: String) = Unreachable(reason).also { log.error("invoicing request failed: {}", reason) }
     private fun money(cents: Long) = Money.decimal(cents).toPlainString()
     private fun parse(body: ByteArray): JsonElement? = runCatching { Json.parseToJsonElement(body.decodeToString()) }.getOrNull()
     private fun list(body: ByteArray): List<JsonObject> = (parse(body) as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
