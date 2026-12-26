@@ -13,6 +13,17 @@ function stuvvion_cents( $amount ): int {
 	return (int) round( (float) $amount * 100 );
 }
 
+/** A nombre de quién va la factura, o null para consumidor final. El servidor valida el número. */
+function stuvvion_buyer( string $id, string $name, string $company, string $address ): ?array {
+	$id = strtoupper( preg_replace( '/[\s-]/', '', $id ) );
+	if ( '' === $id ) {
+		return null;
+	}
+	$type = preg_match( '/^\d{13}$/', $id ) ? 'RUC' : ( preg_match( '/^\d{10}$/', $id ) ? 'CEDULA' : 'PASSPORT' );
+	$name = trim( 'RUC' === $type && '' !== trim( $company ) ? $company : $name );
+	return array( 'idType' => $type, 'idNumber' => $id, 'name' => mb_substr( $name ?: 'Cliente', 0, 100 ), 'address' => mb_substr( trim( $address ), 0, 200 ) ?: null );
+}
+
 /**
  * El cobro admite un solo porcentaje de IVA y la factura sale de él. $lines: lista de [neto, impuesto] de cada línea del pedido.
  * Devuelve null si el pedido mezcla tarifas, para no facturar mal.

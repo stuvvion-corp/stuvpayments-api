@@ -41,35 +41,46 @@ class Stuvvion_Gateway extends WC_Payment_Gateway {
 		if ( null === $vat ) {
 			return $this->fail( 'Este pedido mezcla productos con distinto IVA. Sepáralos en dos pedidos.' );
 		}
-		$cents    = stuvvion_cents( $order->get_total() );
-		$return   = $this->get_return_url( $order );
-		$response = wp_remote_post(
+		$cents  = stuvvion_cents( $order->get_total() );
+		$return = $this->get_return_url( $order );
+		$name   = $order->get_formatted_billing_full_name();
+		$id     = $order->get_meta( '_wc_other/stuvvion/id-number' ) ?: $order->get_meta( '_billing_stuvvion_id' );
+		$charge = array(
+			'payerName'   => mb_substr( trim( $name ) ?: 'Cliente', 0, 100 ),
+			'payerEmail'  => $order->get_billing_email(),
+			'concept'     => mb_substr( 'Pedido ' . $order->get_order_number() . ' en ' . get_bloginfo( 'name' ), 0, 200 ),
+			'amountCents' => $cents,
+			'vatPercent'  => $vat,
+			'returnUrl'   => 0 === strpos( $return, 'https://' ) && strlen( $return ) <= 500 ? $return : null,
+			'buyer'       => stuvvion_buyer( (string) $id, (string) $name, (string) $order->get_billing_company(), (string) $order->get_billing_address_1() ),
+		);
+		// La huella distingue los intentos: los mismos datos devuelven el mismo cobro y, si cambian, se crea otro.
+		$print               = substr( hash( 'sha256', wp_json_encode( $charge ) ), 0, 8 );
+		$charge['reference'] = 'WC-' . $order->get_order_number() . '-' . $print;
+		$response            = wp_remote_post(
 			untrailingslashit( $this->get_option( 'api_url' ) ) . '/api/v1/obligations',
 			array(
 				'timeout' => 20,
 				'headers' => array(
 					'Content-Type'    => 'application/json',
 					'X-Api-Key'       => $this->get_option( 'api_key' ),
-					// Repetir el mismo pedido por el mismo total devuelve el mismo cobro.
-					'Idempotency-Key' => substr( $order->get_order_key() . '-' . $cents, 0, 100 ),
+					'Idempotency-Key' => substr( $order->get_order_key(), 0, 90 ) . '-' . $print,
 				),
-				'body'    => wp_json_encode( array(
-					'reference'   => 'WC-' . $order->get_order_number(),
-					'payerName'   => mb_substr( trim( $order->get_formatted_billing_full_name() ) ?: 'Cliente', 0, 100 ),
-					'payerEmail'  => $order->get_billing_email(),
-					'concept'     => mb_substr( 'Pedido ' . $order->get_order_number() . ' en ' . get_bloginfo( 'name' ), 0, 200 ),
-					'amountCents' => $cents,
-					'vatPercent'  => $vat,
-					'returnUrl'   => 0 === strpos( $return, 'https://' ) && strlen( $return ) <= 500 ? $return : null,
-				) ),
+				'body'    => wp_json_encode( $charge ),
 			)
 		);
+		$code = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
 		$body = is_wp_error( $response ) ? null : json_decode( wp_remote_retrieve_body( $response ), true );
-		if ( 201 !== (int) wp_remote_retrieve_response_code( $response ) || empty( $body['paymentUrl'] ) ) {
-			wc_get_logger()->error( 'No se pudo crear el cobro del pedido ' . $order_id, array( 'source' => 'stuvvion' ) );
-			return $this->fail( 'No pudimos iniciar el pago. Inténtalo de nuevo en unos minutos.' );
+		if ( 201 !== $code || empty( $body['paymentUrl'] ) ) {
+			wc_get_logger()->error( 'No se pudo crear el cobro del pedido ' . $order_id . ' (HTTP ' . $code . ')', array( 'source' => 'stuvvion' ) );
+			return $this->fail(
+				400 === $code
+					? 'Revisa tus datos: el correo y la cédula o RUC (puede ser obligatorio para la factura).'
+					: 'No pudimos iniciar el pago. Inténtalo de nuevo en unos minutos.'
+			);
 		}
-		$order->update_meta_data( '_stuvvion_obligation', $body['id'] );
+		// Un pedido puede tener varios cobros si cambió entre intentos: el pago de cualquiera cuenta.
+		$order->add_meta_data( '_stuvvion_obligation', $body['id'] );
 		$order->update_meta_data( '_stuvvion_cents', $cents );
 		$order->update_status( 'pending', 'Esperando el pago en STUVVION Payments.' );
 		$order->save();
