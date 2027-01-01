@@ -1,0 +1,8 @@
+{
+    "name": "stuvvion/bagisto-payments",
+    "description": "Cobra en Bagisto con STUVVION Payments.",
+    "type": "library",
+    "license": "proprietary",
+    "autoload": { "psr-4": { "Stuvvion\\Bagisto\\": "src/" } },
+    "extra": { "laravel": { "providers": ["Stuvvion\\Bagisto\\Providers\\StuvvionServiceProvider"] } }
+}
