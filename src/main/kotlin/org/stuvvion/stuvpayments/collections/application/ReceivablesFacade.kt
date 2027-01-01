@@ -2,7 +2,7 @@ package org.stuvvion.stuvpayments.collections.application
 
 import java.time.LocalDate
 import java.util.UUID
-import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.accounts.api.GatewayAccountsApi
 import org.stuvvion.stuvpayments.collections.api.Buyer
 import org.stuvvion.stuvpayments.collections.api.IncidentBrief
 import org.stuvvion.stuvpayments.collections.api.PublicCharge
@@ -12,7 +12,7 @@ import org.stuvvion.stuvpayments.collections.api.ReceivableMatches
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
 import org.stuvvion.stuvpayments.collections.domain.Obligation
 
-class ReceivablesFacade(private val repo: CollectionRepository, private val obligations: ObligationService, private val links: PaymentLinkService, private val accounts: NuveiAccountsApi) : ReceivablesApi {
+class ReceivablesFacade(private val repo: CollectionRepository, private val obligations: ObligationService, private val links: PaymentLinkService, private val accounts: GatewayAccountsApi) : ReceivablesApi {
     override suspend fun setBuyer(organizationId: UUID, obligationId: UUID, buyer: Buyer) = obligations.setBuyer(organizationId, obligationId, buyer)
 
     override suspend fun brief(organizationId: UUID, obligationId: UUID): ReceivableBrief? = repo.obligation(organizationId, obligationId)?.brief()

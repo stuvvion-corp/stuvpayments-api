@@ -99,7 +99,8 @@ class AccessScheduleFilter(private val access: AccessService) : WebFilter {
             .flatMap { if (it == ALLOWED) chain.filter(exchange) else exchange.refuse(HttpStatus.FORBIDDEN, it.first, it.second) }
     }
 
-    private fun applies(request: ServerHttpRequest): Boolean = request.path.value().let { it.startsWith("/api/") && it != "/api/v1/access/me" }
+    /** Las cuentas de servicio de otros productos no son personas: no tienen horario. */
+    private fun applies(request: ServerHttpRequest): Boolean = request.path.value().let { it.startsWith("/api/") && !it.startsWith("/api/v1/service/") && it != "/api/v1/access/me" }
 
     private suspend fun refusal(auth: Authentication, request: ServerHttpRequest): Pair<String, String>? = when {
         auth is ApiKeyAuthentication -> when {

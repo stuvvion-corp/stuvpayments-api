@@ -9,7 +9,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
-import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.accounts.api.GatewayAccountsApi
 import org.stuvvion.stuvpayments.collections.api.Buyer
 import org.stuvvion.stuvpayments.collections.api.NewCharge
 import org.stuvvion.stuvpayments.collections.api.ObligationsApi
@@ -48,7 +48,7 @@ data class ScanInput(val nonce: String, val payerName: String, val payerEmail: S
  * No es un QR interbancario: abre la página de pago de la organización.
  */
 class PointService(
-    private val repo: PointRepository, private val charges: ObligationsApi, private val accounts: NuveiAccountsApi, private val clock: Clock, publicUrl: String,
+    private val repo: PointRepository, private val charges: ObligationsApi, private val accounts: GatewayAccountsApi, private val clock: Clock, publicUrl: String,
 ) {
     private val base = publicUrl.trimEnd('/')
     private val random = SecureRandom()

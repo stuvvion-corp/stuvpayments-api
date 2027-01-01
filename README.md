@@ -38,6 +38,15 @@ Cobro de deudas con tarjeta. Cada cliente cobra con **su propia afiliación a Nu
 4. Nuvei envía un aviso firmado (`POST /webhooks/nuvei/{cuenta}`). Es lo único que confirma un pago; volver a la página no confirma nada.
 5. El cliente sube el archivo de liquidación (`POST /api/v1/settlements`, `text/csv`) y ve qué cuadra y qué no.
 
+## Cobros para otros productos de STUVVION
+
+StuvCommerce conecta la pasarela del comercio y cobra a través de este servicio, con su cuenta de servicio de Management (scope `payments:charge`). Solo acepta esas cuentas: `GET|PUT /api/v1/service/organizations/{org}/integrations[/{provider}]` y `POST /api/v1/service/organizations/{org}/charges`, `GET .../charges/{reference}`, `POST .../cancel` y `.../refund`. Estos cobros no se facturan aquí (factura la tienda) y no exigen que el comercio use STUVVION PAYMENTS.
+
+### Otras pasarelas
+El propietario elige y configura la suya en **Integraciones** (`GET, PUT /api/v1/integrations/{pasarela}`): `nuvei`, `placetopay`, `paypal` o `stripe`, con sus propias credenciales, cifradas. Solo una cobra a la vez; las devoluciones van a la que cobró. Cada una muestra su dirección de avisos (`/webhooks/{pasarela}/{cuenta}`), que se registra en la pasarela. Lo que se ofrece sale del catálogo de Management (`pasarela-<nombre>`), que se administra en Manager; si Management no responde se ofrecen todas.
+
+PayPal, PlacetoPay y Stripe están escritas según su documentación y probadas contra un servidor simulado, **no contra sus ambientes de prueba**. Añadir otra pasarela es escribir un `PaymentGateway`, su `GatewayType` y registrarlo en `WiringConfig`.
+
 ## STUV PAY y STUV QR
 
 - **Tienda en línea.** `POST /api/v1/obligations` admite `returnUrl` (`https`): la página de pago muestra "Volver a …". Volver no confirma el pago; lo confirma el aviso al sistema de la organización. Para WooCommerce hay un [plugin](plugins/woocommerce/README.md).

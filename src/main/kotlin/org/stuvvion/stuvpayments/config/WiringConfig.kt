@@ -15,27 +15,16 @@ import org.stuvvion.stuvpayments.access.adapter.R2dbcAccessRepository
 import org.stuvvion.stuvpayments.access.adapter.R2dbcApiKeyRepository
 import org.stuvvion.stuvpayments.access.application.AccessService
 import org.stuvvion.stuvpayments.access.application.ApiKeyService
-import org.stuvvion.stuvpayments.shared.adapter.AesGcmSecretCipher
-import org.stuvvion.stuvpayments.accounts.adapter.R2dbcNuveiAccountRepository
-import org.stuvvion.stuvpayments.accounts.application.NuveiAccountService
+import org.stuvvion.stuvpayments.accounts.adapter.ManagementCatalog
+import org.stuvvion.stuvpayments.accounts.adapter.R2dbcGatewayAccountRepository
+import org.stuvvion.stuvpayments.accounts.application.GatewayAccountService
 import org.stuvvion.stuvpayments.ai.adapter.BedrockTextModel
+import org.stuvvion.stuvpayments.ai.adapter.ManagementAiPlan
 import org.stuvvion.stuvpayments.ai.adapter.R2dbcTokenRepository
+import org.stuvvion.stuvpayments.ai.adapter.UsageScheduler
 import org.stuvvion.stuvpayments.ai.application.AssistantService
 import org.stuvvion.stuvpayments.ai.application.TextModel
-import org.stuvvion.stuvpayments.ai.adapter.ManagementAiPlan
-import org.stuvvion.stuvpayments.ai.adapter.UsageScheduler
 import org.stuvvion.stuvpayments.ai.application.TokenService
-import org.stuvvion.stuvpayments.shared.adapter.ManagementTokens
-import org.stuvvion.stuvpayments.disbursements.adapter.R2dbcDisbursementRepository
-import org.stuvvion.stuvpayments.disbursements.application.DisbursementService
-import org.stuvvion.stuvpayments.partners.adapter.R2dbcPartnerRepository
-import org.stuvvion.stuvpayments.partners.application.PartnerService
-import org.stuvvion.stuvpayments.points.adapter.PointScheduler
-import org.stuvvion.stuvpayments.points.adapter.R2dbcPointRepository
-import org.stuvvion.stuvpayments.points.application.PointService
-import org.stuvvion.stuvpayments.remittance.adapter.R2dbcRemittanceRepository
-import org.stuvvion.stuvpayments.remittance.adapter.SimulatedRemittanceProvider
-import org.stuvvion.stuvpayments.remittance.application.RemittanceService
 import org.stuvvion.stuvpayments.audit.adapter.AlertScheduler
 import org.stuvvion.stuvpayments.audit.adapter.AuditFilter
 import org.stuvvion.stuvpayments.audit.adapter.R2dbcAlertRepository
@@ -45,24 +34,28 @@ import org.stuvvion.stuvpayments.audit.application.AuditService
 import org.stuvvion.stuvpayments.availability.adapter.R2dbcUptimeRepository
 import org.stuvvion.stuvpayments.availability.adapter.UptimeScheduler
 import org.stuvvion.stuvpayments.availability.application.AvailabilityService
-import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiGateway
-import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiUrls
 import org.stuvvion.stuvpayments.claims.adapter.R2dbcClaimRepository
 import org.stuvvion.stuvpayments.claims.application.ClaimService
+import org.stuvvion.stuvpayments.collections.adapter.gateway.GatewayHttp
+import org.stuvvion.stuvpayments.collections.adapter.gateway.GatewayRouter
+import org.stuvvion.stuvpayments.collections.adapter.gateway.PayPalGateway
+import org.stuvvion.stuvpayments.collections.adapter.gateway.PlacetoPayGateway
+import org.stuvvion.stuvpayments.collections.adapter.gateway.StripeGateway
+import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiGateway
+import org.stuvvion.stuvpayments.collections.adapter.nuvei.NuveiUrls
 import org.stuvvion.stuvpayments.collections.adapter.persistence.R2dbcCollectionRepository
 import org.stuvvion.stuvpayments.collections.adapter.persistence.R2dbcPersonalDataRepository
 import org.stuvvion.stuvpayments.collections.adapter.web.PersonalDataScheduler
 import org.stuvvion.stuvpayments.collections.api.PersonalDataHolder
 import org.stuvvion.stuvpayments.collections.api.ReceivableListener
-import org.stuvvion.stuvpayments.collections.application.PersonalDataService
-import org.stuvvion.stuvpayments.collections.application.LinkGateway
-import org.stuvvion.stuvpayments.collections.application.NoticeVerifier
 import org.stuvvion.stuvpayments.collections.application.ObligationService
 import org.stuvvion.stuvpayments.collections.application.PaymentLinkService
 import org.stuvvion.stuvpayments.collections.application.PaymentService
+import org.stuvvion.stuvpayments.collections.application.PersonalDataService
 import org.stuvvion.stuvpayments.collections.application.ReceivablesFacade
-import org.stuvvion.stuvpayments.collections.application.RefundGateway
 import org.stuvvion.stuvpayments.collections.application.ReportService
+import org.stuvvion.stuvpayments.disbursements.adapter.R2dbcDisbursementRepository
+import org.stuvvion.stuvpayments.disbursements.application.DisbursementService
 import org.stuvvion.stuvpayments.invoicing.adapter.InvoiceScheduler
 import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcCreditNoteRepository
 import org.stuvvion.stuvpayments.invoicing.adapter.R2dbcInvoiceRepository
@@ -73,17 +66,27 @@ import org.stuvvion.stuvpayments.invoicing.application.InvoiceQueue
 import org.stuvvion.stuvpayments.invoicing.application.InvoicingService
 import org.stuvvion.stuvpayments.ledger.adapter.R2dbcLedgerRepository
 import org.stuvvion.stuvpayments.ledger.application.LedgerService
-import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
+import org.stuvvion.stuvpayments.partners.adapter.R2dbcPartnerRepository
+import org.stuvvion.stuvpayments.partners.application.PartnerService
+import org.stuvvion.stuvpayments.points.adapter.PointScheduler
+import org.stuvvion.stuvpayments.points.adapter.R2dbcPointRepository
+import org.stuvvion.stuvpayments.points.application.PointService
 import org.stuvvion.stuvpayments.receipts.adapter.R2dbcReceiptRepository
 import org.stuvvion.stuvpayments.receipts.adapter.ReceiptScheduler
 import org.stuvvion.stuvpayments.receipts.application.ReceiptQueue
 import org.stuvvion.stuvpayments.receipts.application.ReceiptService
+import org.stuvvion.stuvpayments.reminders.adapter.R2dbcReminderRepository
 import org.stuvvion.stuvpayments.reminders.adapter.ReminderScheduler
 import org.stuvvion.stuvpayments.reminders.application.ReminderService
+import org.stuvvion.stuvpayments.remittance.adapter.R2dbcRemittanceRepository
+import org.stuvvion.stuvpayments.remittance.adapter.SimulatedRemittanceProvider
+import org.stuvvion.stuvpayments.remittance.application.RemittanceService
 import org.stuvvion.stuvpayments.settlements.adapter.R2dbcSettlementRepository
 import org.stuvvion.stuvpayments.settlements.application.SettlementService
-import org.stuvvion.stuvpayments.shared.adapter.R2dbcTransactionRunner
+import org.stuvvion.stuvpayments.shared.adapter.AesGcmSecretCipher
 import org.stuvvion.stuvpayments.shared.adapter.ErrorAlerts
+import org.stuvvion.stuvpayments.shared.adapter.ManagementTokens
+import org.stuvvion.stuvpayments.shared.adapter.R2dbcTransactionRunner
 import org.stuvvion.stuvpayments.shared.adapter.ResendMailSender
 import org.stuvvion.stuvpayments.shared.application.MailSender
 import org.stuvvion.stuvpayments.shared.application.SecretCipher
@@ -104,13 +107,28 @@ class WiringConfig {
     @Bean fun transactionRunner(op: TransactionalOperator): TransactionRunner = R2dbcTransactionRunner(op)
 
     @Bean fun secretCipher(@Value("\${stuvpayments.credentials-key}") key: String): SecretCipher = AesGcmSecretCipher(key)
-    @Bean fun nuveiAccountService(db: DatabaseClient, clock: Clock, cipher: SecretCipher) = NuveiAccountService(R2dbcNuveiAccountRepository(db), cipher, clock)
+    @Bean fun gatewayAccountService(db: DatabaseClient, tx: TransactionRunner, clock: Clock, cipher: SecretCipher) =
+        GatewayAccountService(R2dbcGatewayAccountRepository(db), cipher, tx, clock)
 
     /** Reactor Netty reenvía por su cuenta una petición si la conexión se corta: aquí crearía un segundo enlace o repetiría un reembolso. */
-    @Bean fun nuveiGateway(
+    @Bean fun gatewayRouter(
         builder: WebClient.Builder, clock: Clock, @Value("\${stuvpayments.nuvei.test-url}") test: String, @Value("\${stuvpayments.nuvei.live-url}") live: String,
         @Value("\${stuvpayments.nuvei.refund-test-url}") refundTest: String, @Value("\${stuvpayments.nuvei.refund-live-url}") refundLive: String,
-    ) = NuveiGateway(builder.clone().clientConnector(ReactorClientHttpConnector(HttpClient.create().disableRetry(true))).build(), NuveiUrls(test, refundTest), NuveiUrls(live, refundLive), clock)
+        @Value("\${stuvpayments.stripe.url}") stripe: String, @Value("\${stuvpayments.paypal.test-url}") paypalTest: String, @Value("\${stuvpayments.paypal.live-url}") paypalLive: String,
+    ): GatewayRouter {
+        val web = builder.clone().clientConnector(ReactorClientHttpConnector(HttpClient.create().disableRetry(true))).build()
+        return GatewayRouter(
+            listOf(
+                NuveiGateway(web, NuveiUrls(test, refundTest), NuveiUrls(live, refundLive), clock),
+                PlacetoPayGateway(GatewayHttp(web, "placetopay"), clock),
+                PayPalGateway(GatewayHttp(web, "paypal"), paypalTest, paypalLive),
+                StripeGateway(GatewayHttp(web, "stripe"), stripe, clock),
+            ),
+        )
+    }
+
+    @Bean fun managementCatalog(builder: WebClient.Builder, tokens: ManagementTokens, @Value("\${stuvpayments.management.url}") management: String) =
+        ManagementCatalog(builder.clone().build(), management.trimEnd('/'), tokens)
 
     @Bean fun ledgerService(db: DatabaseClient) = LedgerService(R2dbcLedgerRepository(db))
     @Bean fun obligationService(db: DatabaseClient, ledger: LedgerService, tx: TransactionRunner, clock: Clock) = ObligationService(R2dbcCollectionRepository(db), ledger, tx, clock)
@@ -127,16 +145,16 @@ class WiringConfig {
     @Bean fun signatureService(db: DatabaseClient, obligations: ObligationService, clock: Clock) = SignatureService(R2dbcSignatureRepository(db), obligations, clock)
 
     @Bean fun paymentLinkService(
-        db: DatabaseClient, accounts: NuveiAccountService, gateway: LinkGateway, tx: TransactionRunner, clock: Clock, @Value("\${stuvpayments.public-url}") publicUrl: String,
+        db: DatabaseClient, accounts: GatewayAccountService, gateway: GatewayRouter, tx: TransactionRunner, clock: Clock, @Value("\${stuvpayments.public-url}") publicUrl: String,
     ) = PaymentLinkService(R2dbcCollectionRepository(db), accounts, gateway, tx, clock, publicUrl)
 
-    @Bean fun paymentService(db: DatabaseClient, accounts: NuveiAccountService, verifier: NoticeVerifier, ledger: LedgerService, tx: TransactionRunner, clock: Clock, listeners: List<ReceivableListener>, refunds: RefundGateway) =
-        PaymentService(R2dbcCollectionRepository(db), accounts, verifier, ledger, tx, clock, listeners, refunds)
+    @Bean fun paymentService(db: DatabaseClient, accounts: GatewayAccountService, gateway: GatewayRouter, ledger: LedgerService, tx: TransactionRunner, clock: Clock, listeners: List<ReceivableListener>) =
+        PaymentService(R2dbcCollectionRepository(db), accounts, gateway, ledger, tx, clock, listeners, gateway)
 
     @Bean fun reportService(db: DatabaseClient, clock: Clock) = ReportService(R2dbcCollectionRepository(db), clock)
     @Bean fun settlementService(db: DatabaseClient, payments: PaymentService, tx: TransactionRunner, clock: Clock) = SettlementService(R2dbcSettlementRepository(db), payments, tx, clock)
 
-    @Bean fun pointService(db: DatabaseClient, obligations: ObligationService, accounts: NuveiAccountService, clock: Clock, @Value("\${stuvpayments.public-url}") publicUrl: String) =
+    @Bean fun pointService(db: DatabaseClient, obligations: ObligationService, accounts: GatewayAccountService, clock: Clock, @Value("\${stuvpayments.public-url}") publicUrl: String) =
         PointService(R2dbcPointRepository(db), obligations, accounts, clock, publicUrl)
 
     @Bean fun pointScheduler(points: PointService) = PointScheduler(points)
@@ -153,7 +171,7 @@ class WiringConfig {
 
     @Bean fun disbursementService(db: DatabaseClient, cipher: SecretCipher, tx: TransactionRunner, clock: Clock) = DisbursementService(R2dbcDisbursementRepository(db, cipher), tx, clock)
 
-    @Bean fun receivablesFacade(db: DatabaseClient, obligations: ObligationService, links: PaymentLinkService, accounts: NuveiAccountService) =
+    @Bean fun receivablesFacade(db: DatabaseClient, obligations: ObligationService, links: PaymentLinkService, accounts: GatewayAccountService) =
         ReceivablesFacade(R2dbcCollectionRepository(db), obligations, links, accounts)
 
     /** La cuenta de servicio de la app en Management: facturas en nombre de cada organización, plan y consumo de IA. */
@@ -180,7 +198,7 @@ class WiringConfig {
 
     @Bean fun claimService(db: DatabaseClient, receivables: ReceivablesFacade, mail: MailSender, tx: TransactionRunner, clock: Clock) = ClaimService(R2dbcClaimRepository(db), receivables, mail, tx, clock)
 
-    @Bean fun reminderService(db: DatabaseClient, receivables: ReceivablesFacade, accounts: NuveiAccountService, mail: MailSender, tx: TransactionRunner, clock: Clock) =
+    @Bean fun reminderService(db: DatabaseClient, receivables: ReceivablesFacade, accounts: GatewayAccountService, mail: MailSender, tx: TransactionRunner, clock: Clock) =
         ReminderService(R2dbcReminderRepository(db), receivables, accounts, mail, tx, clock)
 
     /** Sin reintentos automáticos de red: los decide la cola. */

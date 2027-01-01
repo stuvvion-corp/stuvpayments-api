@@ -26,7 +26,7 @@ import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.reactive.server.WebTestClient
 import org.springframework.util.LinkedMultiValueMap
-import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.accounts.api.GatewayAccountsApi
 import org.stuvvion.stuvpayments.audit.application.AlertService
 import org.stuvvion.stuvpayments.availability.adapter.R2dbcUptimeRepository
 import org.stuvvion.stuvpayments.availability.application.AvailabilityService
@@ -52,7 +52,7 @@ class ReminderFlowIT {
     @Autowired lateinit var context: ApplicationContext
     @Autowired lateinit var db: DatabaseClient
     @Autowired lateinit var receivables: ReceivablesApi
-    @Autowired lateinit var accounts: NuveiAccountsApi
+    @Autowired lateinit var accounts: GatewayAccountsApi
     @Autowired lateinit var sender: MailSender
     @Autowired lateinit var tx: TransactionRunner
     @Autowired lateinit var alerts: AlertService

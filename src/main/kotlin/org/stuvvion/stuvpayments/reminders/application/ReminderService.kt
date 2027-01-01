@@ -10,7 +10,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.slf4j.LoggerFactory
-import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.accounts.api.GatewayAccountsApi
 import org.stuvvion.stuvpayments.collections.api.PersonalDataHolder
 import org.stuvvion.stuvpayments.collections.api.ReceivableBrief
 import org.stuvvion.stuvpayments.collections.api.ReceivablesApi
@@ -43,7 +43,7 @@ interface ReminderRepository {
 }
 
 class ReminderService(
-    private val repo: ReminderRepository, private val receivables: ReceivablesApi, private val accounts: NuveiAccountsApi, private val mail: MailSender, private val tx: TransactionRunner, private val clock: Clock,
+    private val repo: ReminderRepository, private val receivables: ReceivablesApi, private val accounts: GatewayAccountsApi, private val mail: MailSender, private val tx: TransactionRunner, private val clock: Clock,
     /** Entre correos automáticos: Resend limita las peticiones por segundo de toda la cuenta. */
     private val pause: Duration = Duration.ofMillis(600),
 ) : PersonalDataHolder {

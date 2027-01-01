@@ -28,6 +28,9 @@ class ReceivableMatches(val count: Long, val totalCents: Long, val items: List<R
 /** Lo que puede ver quien tiene el enlace de un cobro. [privacyUrl]: aviso de privacidad de la organización, o vacío. */
 class PublicCharge(val organizationId: UUID, val obligationId: UUID, val merchant: String, val concept: String, val reference: String, val privacyUrl: String)
 
+/** Prefijo de la referencia de los cobros que pide una tienda: la factura la emite la tienda, no este servicio. */
+const val STORE_REFERENCE = "tienda:"
+
 /** Lo que otros módulos pueden pedir a los cobros. */
 interface ReceivablesApi {
     /** Cambia los datos para la factura. @throws org.stuvvion.stuvpayments.shared.domain.InvalidInputException */
