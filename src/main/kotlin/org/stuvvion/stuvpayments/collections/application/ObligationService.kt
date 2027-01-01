@@ -47,13 +47,13 @@ class ObligationService(private val repo: CollectionRepository, private val ledg
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
     /** Repetir la misma petición con la misma clave devuelve la obligación ya creada. */
-    suspend fun create(organizationId: UUID, idempotencyKey: String, input: NewObligation): Obligation {
+    suspend fun create(organizationId: UUID, idempotencyKey: String, input: NewObligation, enforceBuyer: Boolean = true): Obligation {
         val key = idempotencyKey.trim()
         if (key.length !in 8..100) throw InvalidInputException("Idempotency-Key must have 8-100 characters")
         val clean = validated(input)
         val hash = hash(clean)
         existing(organizationId, key, hash)?.let { return it }
-        if (clean.buyer == null && repo.requiresBuyer(organizationId)) throw InvalidInputException("buyer is required by this organization")
+        if (enforceBuyer && clean.buyer == null && repo.requiresBuyer(organizationId)) throw InvalidInputException("buyer is required by this organization")
         val now = now()
         val token = ByteArray(24).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
         val created = Obligation(

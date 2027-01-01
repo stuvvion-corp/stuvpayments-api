@@ -1,5 +1,6 @@
 package org.stuvvion.stuvpayments.audit.adapter
 
+import java.util.UUID
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -56,13 +57,16 @@ class AuditFilter(private val audit: AuditService) : WebFilter, Ordered {
             .then(chain.filter(exchange))
     }
 
+    private val SERVICE_ORG = Regex("^/api/v1/service/organizations/([0-9a-fA-F-]{36})/")
+
     private fun applies(r: ServerHttpRequest): Boolean = r.path.value().let { p -> p.startsWith("/api/") && (r.method !in READS || p.startsWith("/api/v1/reports/")) }
 
     private suspend fun record(auth: Authentication, exchange: ServerWebExchange) {
         val r = exchange.request
         val path = r.path.value()
         audit.record(
-            auth.organizationId(), auth.name, auth.email(), r.remoteAddress?.hostString.orEmpty(), "${r.method} ${path.replace(ID, "{id}")}",
+            // Otro producto (cuenta de servicio): la organización va en la ruta.
+            SERVICE_ORG.find(path)?.let { UUID.fromString(it.groupValues[1]) } ?: auth.organizationId(), auth.name, auth.email(), r.remoteAddress?.hostString.orEmpty(), "${r.method} ${path.replace(ID, "{id}")}",
             path + r.uri.rawQuery?.let { "?$it" }.orEmpty(), exchange.response.statusCode?.value() ?: 200,
         )
     }

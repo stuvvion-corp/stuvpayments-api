@@ -53,7 +53,27 @@ class SecurityConfig {
             .authorizeExchange { it.anyExchange().hasRole("METRICS") }.build()
     }
 
+    /** Llamadas de otros productos de STUVVION: solo cuentas de servicio de Management con el permiso `payments:charge`. */
     @Bean @Order(1)
+    fun serviceChain(
+        http: ServerHttpSecurity,
+        @Value("\${stuvpayments.security.jwks-uri}") jwksUri: String,
+        @Value("\${stuvpayments.security.service-issuer}") issuer: String,
+        @Value("\${stuvpayments.security.service-audience}") audience: String,
+    ): SecurityWebFilterChain {
+        val decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwksUri).build()
+        val claims = OAuth2TokenValidator<Jwt> { jwt ->
+            if (jwt.audience?.contains(audience) == true && jwt.getClaimAsString("actor_type") == "SERVICE") OAuth2TokenValidatorResult.success()
+            else OAuth2TokenValidatorResult.failure(OAuth2Error("invalid_token", "wrong audience or actor", null))
+        }
+        decoder.setJwtValidator(DelegatingOAuth2TokenValidator(JwtValidators.createDefaultWithIssuer(issuer), claims))
+        return http.securityMatcher(ServerWebExchangeMatchers.pathMatchers("/api/v1/service/**"))
+            .csrf { it.disable() }.formLogin { it.disable() }.httpBasic { it.disable() }.logout { it.disable() }
+            .oauth2ResourceServer { rs -> rs.jwt { it.jwtDecoder(decoder) } }
+            .authorizeExchange { it.anyExchange().hasAuthority("SCOPE_payments:charge") }.build()
+    }
+
+    @Bean @Order(2)
     fun apiChain(http: ServerHttpSecurity, decoder: ReactiveJwtDecoder, keys: ApiKeyService, @Value("\${stuvpayments.cors.allowed-origins:}") origins: List<String>): SecurityWebFilterChain {
         // Para la web del panel, que se sirve desde otro origen. Sin cookies: solo Bearer.
         val cors = CorsConfiguration().apply {
@@ -85,7 +105,7 @@ class SecurityConfig {
      * El contrato OpenAPI y Swagger UI solo existen si `API_DOCS_ENABLED=true` (springdoc responde 404 si no); aquí solo se deja de
      * bloquearlos para que esa opción funcione en desarrollo y staging. En producción sigue desactivado por defecto.
      */
-    @Bean @Order(2)
+    @Bean @Order(3)
     fun defaultChain(http: ServerHttpSecurity, @Value("\${stuvpayments.cors.allowed-origins:}") origins: List<String>): SecurityWebFilterChain =
         http.cors { it.configurationSource(brandCors(origins)) }
             .csrf { it.disable() }.formLogin { it.disable() }.httpBasic { it.disable() }.logout { it.disable() }

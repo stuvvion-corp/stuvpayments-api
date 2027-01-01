@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.ApplicationContext
 import org.springframework.http.MediaType
+import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers
 import org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.mockJwt
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -109,6 +110,28 @@ class GatewayFlowIT {
     private fun status(id: String) = client().get().uri("/api/v1/obligations/$id").exchange().expectStatus().isOk.json()["obligation"]["status"].stringValue()
 
     private fun credentials(provider: String, extra: Map<String, String>) = GatewayCredentials(UUID.randomUUID(), org, provider, "Colegio", false, "public", "secreto", extra)
+
+    @Test fun `a store charges through the merchant gateway with its service account`() {
+        val base = "/api/v1/service/organizations/$org"
+        val service = http.mutateWith(mockJwt().authorities(SimpleGrantedAuthority("SCOPE_payments:charge")))
+        val reference = UUID.randomUUID()
+        val body = """{"reference":"$reference","amountCents":2300,"vatPercent":15,"description":"Pedido en la tienda","payerEmail":"luz@example.com","returnUrl":"https://tienda.example.com/gracias"}"""
+        fun create() = service.post().uri("$base/charges").contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange()
+
+        // El dueño del comercio no es una cuenta de servicio.
+        client().get().uri("$base/integrations").exchange().expectStatus().isForbidden
+        create().expectStatus().isEqualTo(409) // sin pasarela conectada
+        service.put().uri("$base/integrations/stripe").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("""{"displayName":"Tienda","environment":"TEST","values":{"publishableKey":"pk_test_1","secretKey":"sk_test_1","webhookSecret":"whsec_1"}}""").exchange().expectStatus().isOk
+
+        val charge = create().expectStatus().isOk.json()
+        assertEquals("PENDING", charge["status"].stringValue())
+        assertEquals(charge["url"].stringValue(), create().expectStatus().isOk.json()["url"].stringValue()) // repetir no crea otro
+        assertTrue(charge["url"].stringValue().startsWith("https://cobros.example.com/p/"))
+        service.post().uri("$base/charges/$reference/refund").exchange().expectStatus().isEqualTo(409)
+        assertEquals("CANCELLED", service.post().uri("$base/charges/$reference/cancel").exchange().expectStatus().isOk.json()["status"].stringValue())
+        assertEquals("CANCELLED", service.get().uri("$base/charges/$reference").exchange().expectStatus().isOk.json()["status"].stringValue())
+    }
 
     @Test fun `PlacetoPay is trusted only with a valid signature and after asking for the session`() = runBlocking {
         val gateway = PlacetoPayGateway(GatewayHttp(WebClient.create(), "placetopay"), Clock.systemUTC())

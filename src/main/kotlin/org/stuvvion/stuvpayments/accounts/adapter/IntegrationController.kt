@@ -28,13 +28,16 @@ data class IntegrationResponse(
 
 class IntegrationRequest(val displayName: String, val environment: GatewayEnvironment, val values: Map<String, String?> = emptyMap(), val enabled: Boolean = true)
 
-/** Módulo Integraciones: las pasarelas de pago que el dueño puede conectar con sus propias credenciales. */
+/**
+ * Módulo Integraciones: las pasarelas de pago que el dueño puede conectar con sus propias credenciales. Las rutas `service` son para el
+ * módulo Integraciones de otro producto (StuvCommerce), que comprueba el rol del usuario y su catálogo antes de llamar.
+ */
 @RestController
-@RequestMapping("/api/v1/integrations")
+@RequestMapping("/api/v1")
 class IntegrationController(
     private val accounts: GatewayAccountService, private val catalog: ManagementCatalog, @Value("\${stuvpayments.public-url}") private val publicUrl: String,
 ) {
-    @GetMapping
+    @GetMapping("/integrations")
     suspend fun list(auth: Authentication): List<IntegrationResponse> {
         val org = auth.owner()
         val allowed = catalog.allowed(org)
@@ -43,13 +46,23 @@ class IntegrationController(
         return GatewayType.ALL.filter { allowed == null || it.catalogKey in allowed || it.provider in mine }.map { view(org, it) }
     }
 
-    @PutMapping("/{provider}")
+    @PutMapping("/integrations/{provider}")
     suspend fun save(auth: Authentication, @PathVariable provider: String, @RequestBody body: IntegrationRequest): IntegrationResponse {
         val org = auth.owner()
         val type = GatewayType.of(provider) ?: throw NotFoundException("integration")
         if (accounts.account(org, provider) == null && catalog.allowed(org)?.contains(type.catalogKey) == false) throw NotFoundException("integration")
         accounts.save(org, type, GatewayAccountInput(body.displayName, body.environment, body.values, body.enabled))
         return view(org, type)
+    }
+
+    @GetMapping("/service/organizations/{organizationId}/integrations")
+    suspend fun serviceList(@PathVariable organizationId: UUID): List<IntegrationResponse> = GatewayType.ALL.map { view(organizationId, it) }
+
+    @PutMapping("/service/organizations/{organizationId}/integrations/{provider}")
+    suspend fun serviceSave(@PathVariable organizationId: UUID, @PathVariable provider: String, @RequestBody body: IntegrationRequest): IntegrationResponse {
+        val type = GatewayType.of(provider) ?: throw NotFoundException("integration")
+        accounts.save(organizationId, type, GatewayAccountInput(body.displayName, body.environment, body.values, body.enabled))
+        return view(organizationId, type)
     }
 
     private suspend fun view(org: UUID, type: GatewayType): IntegrationResponse {
