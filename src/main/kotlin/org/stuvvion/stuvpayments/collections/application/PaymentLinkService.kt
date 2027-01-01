@@ -4,7 +4,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.temporal.ChronoUnit
 import java.util.UUID
-import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.accounts.api.GatewayAccountsApi
 import org.stuvvion.stuvpayments.collections.domain.Obligation
 import org.stuvvion.stuvpayments.collections.domain.ObligationStatus
 import org.stuvvion.stuvpayments.collections.domain.Payment
@@ -22,7 +22,7 @@ class PayerView(val obligation: Obligation, val merchant: String, val payment: P
  * Hay como máximo un enlace vivo por obligación. Tras caducar se espera [GRACE] antes de pedir otro, por si el pagador ya estaba pagando.
  */
 class PaymentLinkService(
-    private val repo: CollectionRepository, private val accounts: NuveiAccountsApi, private val gateway: LinkGateway, private val tx: TransactionRunner,
+    private val repo: CollectionRepository, private val accounts: GatewayAccountsApi, private val gateway: LinkGateway, private val tx: TransactionRunner,
     private val clock: Clock, publicUrl: String,
 ) {
     private val base = publicUrl.trimEnd('/')
@@ -36,7 +36,7 @@ class PaymentLinkService(
     }
 
     /** Dirección de Nuvei donde se paga. */
-    suspend fun checkout(token: String): String {
+    suspend fun checkout(token: String, payer: PayerDevice = PayerDevice()): String {
         val found = repo.obligationByToken(token) ?: throw NotFoundException("obligation")
         val credentials = accounts.active(found.organizationId) ?: throw ConflictException("card payments are not enabled")
         val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
@@ -50,11 +50,11 @@ class PaymentLinkService(
                 if (now.isBefore(busyUntil)) throw ConflictException("a payment may be in progress, try again in a few minutes")
                 repo.closeLink(current.id)
             }
-            o to PaymentLink(UUID.randomUUID(), o.organizationId, o.id, null, true, now, now.plus(LIFETIME)).also { repo.insertLink(it) }
+            o to PaymentLink(UUID.randomUUID(), o.organizationId, o.id, null, true, now, now.plus(LIFETIME), credentials.accountId).also { repo.insertLink(it) }
         }
         link.url?.let { return it }
         val url = try {
-            gateway.create(LinkRequest(credentials, link, obligation, LIFETIME.seconds, pageUrl(obligation)))
+            gateway.create(LinkRequest(credentials, link, obligation, LIFETIME.seconds, pageUrl(obligation), payer))
         } catch (e: ProviderException) {
             repo.closeLink(link.id) // si Nuvei llegó a crearlo, nadie tiene su dirección
             throw e

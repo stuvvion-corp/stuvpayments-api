@@ -19,7 +19,7 @@ data class Obligation(
 )
 
 /** Enlace pedido a Nuvei. [url] es null mientras se crea. Un enlace cerrado todavía puede traer un pago que se hizo antes de cerrarlo. */
-data class PaymentLink(val id: UUID, val organizationId: UUID, val obligationId: UUID, val url: String?, val open: Boolean, val createdAt: Instant, val expiresAt: Instant)
+data class PaymentLink(val id: UUID, val organizationId: UUID, val obligationId: UUID, val url: String?, val open: Boolean, val createdAt: Instant, val expiresAt: Instant, val accountId: UUID? = null)
 
 enum class PaymentStatus { APPROVED, REVERSED }
 
@@ -63,5 +63,19 @@ data class ProviderNotice(val providerTx: String, val status: Int, val statusDet
         else -> Meaning.OTHER
     }
 
-    private companion object { val REVERSED = setOf(7, 8, 29) }
+    companion object {
+        private val REVERSED = setOf(7, 8, 29)
+
+        /** Para las demás pasarelas: se guarda con los códigos de Nuvei equivalentes, que son los de la tabla de avisos. */
+        fun of(meaning: Meaning, providerTx: String, devReference: String? = null, amountCents: Long? = null, authorizationCode: String? = null): ProviderNotice {
+            val (status, detail) = when (meaning) {
+                Meaning.APPROVED -> 1 to 3
+                Meaning.REVERSED -> 2 to null
+                Meaning.PARTIAL_REFUND -> 1 to 34
+                Meaning.DISPUTE -> 1 to 4
+                Meaning.OTHER -> 0 to null
+            }
+            return ProviderNotice(providerTx, status, detail, devReference, amountCents, authorizationCode)
+        }
+    }
 }

@@ -131,8 +131,8 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
         db.sql("SELECT * FROM payment_link WHERE org_id = :org AND id = :id").bind("org", organizationId).bind("id", id).map { r, _ -> r.link() }.awaitOneOrNull()
 
     override suspend fun insertLink(link: PaymentLink) {
-        db.sql("INSERT INTO payment_link (id, org_id, obligation_id, url, status, created_at, expires_at) VALUES (:id, :org, :obligation, NULL, 'OPEN', :at, :expires)")
-            .bind("id", link.id).bind("org", link.organizationId).bind("obligation", link.obligationId).bind("at", link.createdAt.utc()).bind("expires", link.expiresAt.utc())
+        db.sql("INSERT INTO payment_link (id, org_id, obligation_id, url, status, created_at, expires_at, account_id) VALUES (:id, :org, :obligation, NULL, 'OPEN', :at, :expires, :account)")
+            .bind("id", link.id).bind("org", link.organizationId).bind("obligation", link.obligationId).bind("at", link.createdAt.utc()).bind("expires", link.expiresAt.utc()).bindOrNull("account", link.accountId)
             .fetch().awaitRowsUpdated()
     }
 
@@ -278,7 +278,7 @@ class R2dbcCollectionRepository(private val db: DatabaseClient) : CollectionRepo
         instant("created_at"), instantOrNull("resolved_at"), textOrNull("resolved_by"), textOrNull("resolution"),
     )
 
-    private fun Readable.link() = PaymentLink(uuid("id"), uuid("org_id"), uuid("obligation_id"), textOrNull("url"), text("status") == "OPEN", instant("created_at"), instant("expires_at"))
+    private fun Readable.link() = PaymentLink(uuid("id"), uuid("org_id"), uuid("obligation_id"), textOrNull("url"), text("status") == "OPEN", instant("created_at"), instant("expires_at"), get("account_id", UUID::class.java))
 
     private fun Readable.payment() = Payment(
         uuid("id"), uuid("org_id"), uuid("obligation_id"), get("link_id", UUID::class.java), text("provider_tx"), textOrNull("authorization_code"), long("amount_cents"), bool("excess"),

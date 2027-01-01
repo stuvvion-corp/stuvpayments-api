@@ -4,11 +4,13 @@ import java.net.URI
 import java.time.format.DateTimeFormatter
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.http.server.reactive.ServerHttpRequest
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
 import org.stuvvion.stuvpayments.collections.application.PayerView
+import org.stuvvion.stuvpayments.collections.application.PayerDevice
 import org.stuvvion.stuvpayments.collections.application.PaymentLinkService
 import org.stuvvion.stuvpayments.collections.domain.ObligationStatus
 import org.stuvvion.stuvpayments.collections.domain.Payment
@@ -36,8 +38,11 @@ class PayerPageController(private val links: PaymentLinkService, private val bra
     }
 
     @PostMapping("/p/{token}")
-    suspend fun pay(@PathVariable token: String): ResponseEntity<String> = try {
-        ResponseEntity.status(HttpStatus.SEE_OTHER).location(URI.create(links.checkout(token))).header("Referrer-Policy", "no-referrer").header("Cache-Control", "no-store").build()
+    suspend fun pay(@PathVariable token: String, request: ServerHttpRequest): ResponseEntity<String> = try {
+        // Detrás de Nginx: la dirección real del pagador llega en X-Forwarded-For.
+        val ip = request.headers.getFirst("X-Forwarded-For")?.substringBefore(',')?.trim()?.take(45) ?: request.remoteAddress?.address?.hostAddress
+        val payer = PayerDevice(ip ?: "127.0.0.1", request.headers.getFirst("User-Agent")?.take(255) ?: "unknown")
+        ResponseEntity.status(HttpStatus.SEE_OTHER).location(URI.create(links.checkout(token, payer))).header("Referrer-Policy", "no-referrer").header("Cache-Control", "no-store").build()
     } catch (_: NotFoundException) {
         PublicPage.missing()
     } catch (_: ConflictException) {
@@ -50,7 +55,7 @@ class PayerPageController(private val links: PaymentLinkService, private val bra
         val o = v.obligation
         val state = when (o.status) {
             ObligationStatus.PENDING -> """<form method="post"><button>Pagar con tarjeta</button></form>
-                <p class="note">Pagas en la página segura de Nuvei. Si ya pagaste, la confirmación puede tardar unos minutos: no pagues de nuevo.</p>"""
+                <p class="note">Pagas en la página segura de la pasarela de pago. Si ya pagaste, la confirmación puede tardar unos minutos: no pagues de nuevo.</p>"""
             ObligationStatus.PAID -> """<p class="state">Pago recibido. Gracias.</p>${v.payment?.let(::proof).orEmpty()}"""
             ObligationStatus.CANCELLED -> """<p class="state">Este cobro fue anulado. No tienes que pagarlo.</p>"""
             ObligationStatus.REFUNDED -> """<p class="state">Este pago fue devuelto.</p>"""

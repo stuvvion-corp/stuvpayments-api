@@ -4,7 +4,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
-import org.stuvvion.stuvpayments.accounts.api.NuveiCredentials
+import org.stuvvion.stuvpayments.accounts.api.GatewayCredentials
 import org.stuvvion.stuvpayments.collections.api.Buyer
 import org.stuvvion.stuvpayments.collections.api.ReceivableFilter
 import org.stuvvion.stuvpayments.collections.domain.CollectionCalendar
@@ -82,7 +82,13 @@ interface CollectionRepository {
     suspend fun lockTransaction(organizationId: UUID, providerTx: String)
 }
 
-class LinkRequest(val credentials: NuveiCredentials, val link: PaymentLink, val obligation: Obligation, val lifetimeSeconds: Long, val pageUrl: String)
+class LinkRequest(
+    val credentials: GatewayCredentials, val link: PaymentLink, val obligation: Obligation, val lifetimeSeconds: Long, val pageUrl: String,
+    val payer: PayerDevice = PayerDevice(),
+)
+
+/** Desde dónde paga: PlacetoPay lo exige. */
+class PayerDevice(val ip: String = "127.0.0.1", val userAgent: String = "unknown")
 
 interface LinkGateway {
     /** Devuelve la dirección de pago. @throws org.stuvvion.stuvpayments.shared.domain.ProviderException */
@@ -93,10 +99,14 @@ enum class RefundOutcome { DONE, /** Lo confirmará un aviso. */ PENDING, REJECT
 
 interface RefundGateway {
     /** Devuelve el total de una transacción. @throws org.stuvvion.stuvpayments.shared.domain.ProviderException si no se sabe qué pasó. */
-    suspend fun refund(credentials: NuveiCredentials, providerTx: String): RefundOutcome
+    suspend fun refund(credentials: GatewayCredentials, providerTx: String): RefundOutcome
 }
 
 interface NoticeVerifier {
-    /** null si el aviso no es auténtico para esa cuenta. */
-    fun verify(credentials: NuveiCredentials, body: String): ProviderNotice?
+    /** null si el aviso no es auténtico para esa cuenta. [headers] con el nombre en minúsculas. Algunas pasarelas obligan a consultarles o a cobrar aquí. */
+    suspend fun verify(credentials: GatewayCredentials, body: String, headers: Map<String, String> = emptyMap()): ProviderNotice?
+}
+
+interface PaymentGateway : LinkGateway, RefundGateway, NoticeVerifier {
+    val provider: String
 }

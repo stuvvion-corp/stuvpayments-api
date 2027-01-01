@@ -95,7 +95,7 @@ class SecurityConfig {
                     .pathMatchers("/q/*").permitAll() // QR de un punto de cobro
                     .pathMatchers(HttpMethod.GET, "/brand/*").permitAll() // logotipo de un socio
                     .pathMatchers("/p/*", "/p/*/reclamo").permitAll() // página de pago y sus reclamos: el token de la dirección no se puede adivinar
-                    .pathMatchers(HttpMethod.POST, "/webhooks/nuvei/*").permitAll() // la autenticidad la da la firma del aviso
+                    .pathMatchers(HttpMethod.POST, "/webhooks/*/*").permitAll() // la autenticidad la da la firma del aviso
                     .anyExchange().denyAll()
             }.build()
 

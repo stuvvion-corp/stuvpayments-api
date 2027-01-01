@@ -5,7 +5,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
-import org.stuvvion.stuvpayments.accounts.api.NuveiAccountsApi
+import org.stuvvion.stuvpayments.accounts.api.GatewayAccountsApi
 import org.stuvvion.stuvpayments.collections.api.PaidReceivable
 import org.stuvvion.stuvpayments.collections.api.ReceivableListener
 import org.stuvvion.stuvpayments.collections.api.SettlementApi
@@ -30,14 +30,14 @@ import org.stuvvion.stuvpayments.shared.domain.Money
 import org.stuvvion.stuvpayments.shared.domain.NotFoundException
 
 class PaymentService(
-    private val repo: CollectionRepository, private val accounts: NuveiAccountsApi, private val verifier: NoticeVerifier, private val ledger: LedgerApi,
+    private val repo: CollectionRepository, private val accounts: GatewayAccountsApi, private val verifier: NoticeVerifier, private val ledger: LedgerApi,
     private val tx: TransactionRunner, private val clock: Clock, private val listeners: List<ReceivableListener>, private val refunds: RefundGateway,
 ) : SettlementApi {
 
     /** false si el aviso no es auténtico. Repetir un aviso no tiene efecto. Todo se guarda en una transacción o no se guarda nada. */
-    suspend fun receive(accountId: UUID, body: String): Boolean {
-        val credentials = accounts.byId(accountId) ?: return false
-        val notice = verifier.verify(credentials, body) ?: return false
+    suspend fun receive(accountId: UUID, body: String, provider: String = "nuvei", headers: Map<String, String> = emptyMap()): Boolean {
+        val credentials = accounts.byId(accountId)?.takeIf { it.provider == provider } ?: return false
+        val notice = verifier.verify(credentials, body, headers) ?: return false
         val org = credentials.organizationId
         val now = now()
         tx.inTransaction {
@@ -96,7 +96,7 @@ class PaymentService(
 
     /** Registra un cobro hecho fuera de Nuvei. Si alguien estaba pagando con tarjeta a la vez, ese segundo pago queda como pago de más. */
     suspend fun recordDirect(org: UUID, obligationId: UUID, channel: PaymentChannel, amountCents: Long, receipt: String?, by: String): Payment {
-        if (channel == PaymentChannel.CARD) throw InvalidInputException("card payments are recorded by Nuvei")
+        if (channel == PaymentChannel.CARD) throw InvalidInputException("card payments are recorded by the payment gateway")
         val number = receipt?.trim()?.ifEmpty { null }
         if (number != null && (number.length > 50 || number.any { it.isISOControl() })) throw InvalidInputException("receipt must have at most 50 characters")
         return tx.inTransaction {
@@ -133,11 +133,12 @@ class PaymentService(
             found
         }
         if (p.channel == PaymentChannel.CARD) {
-            val credentials = accounts.active(org)
+            // Devuelve la pasarela que cobró, aunque después se haya cambiado a otra.
+            val credentials = p.linkId?.let { repo.link(org, it)?.accountId }?.let { accounts.byId(it) } ?: accounts.active(org)
             when (credentials?.let { refunds.refund(it, p.providerTx) }) {
                 RefundOutcome.DONE -> tx.inTransaction { repo.lockTransaction(org, p.providerTx); reverse(org, p.providerTx, now()) }
                 RefundOutcome.PENDING -> Unit
-                RefundOutcome.REJECTED -> { repo.setRefundRequested(p.id, null); throw ConflictException("nuvei rejected the refund") }
+                RefundOutcome.REJECTED -> { repo.setRefundRequested(p.id, null); throw ConflictException("the payment gateway rejected the refund") }
                 null -> { repo.setRefundRequested(p.id, null); throw ConflictException("card payments are not enabled") }
             }
         }
